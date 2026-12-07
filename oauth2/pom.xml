@@ -9,7 +9,7 @@
 
     <artifactId>oauth2</artifactId>
     <name>oauth2</name>
-    <description>oauth2 helper library</description>
+    <description>oauth2 helper library: authorized WebClient. The token validation classes are in oauth2-resource-server, which this module still depends on for compatibility; prefer oauth2-resource-server for token validation.</description>
     <url>https://github.com/entur/rutebanken-helpers</url>
     <dependencies>
 

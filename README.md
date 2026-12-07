@@ -17,7 +17,7 @@ A collection of shared Java libraries for reuse across Entur's route database, j
 | [calendar-helper](calendar-helper/README.md) | Calendar pattern analysis from date sets |
 | [organisation](organisation/README.md) | Role-based authorization and JWT role extraction |
 | [oauth2-resource-server](oauth2/README.md) | JWT validation for a resource server: multi-issuer support, audience validation, user information. No HTTP client |
-| [oauth2](oauth2/README.md) | Everything in oauth2-resource-server, and authorized `WebClient`s with OAuth2 client credentials |
+| [oauth2](oauth2/README.md) | Authorized `WebClient`s with OAuth2 client credentials. Also brings oauth2-resource-server, for compatibility: prefer oauth2-resource-server for token validation |
 | [permission-store-proxy](permission-store-proxy/README.md) | Baba API integration for user/role management |
 | [slack](slack/README.md) | Slack webhook notification service |
 | [entur-google-pubsub](entur-google-pubsub/README.md) | Google Cloud Pub/Sub base configuration |

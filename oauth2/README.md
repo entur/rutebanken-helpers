@@ -2,6 +2,12 @@
 
 OAuth2 helper library for Spring Boot applications, providing simplified OAuth2/JWT authentication and authorization functionality.
 
+> **Prefer the module that fits what you need.** The JWT validation classes (multi-issuer resolver, audience validator, user information) now live in
+> [`oauth2-resource-server`](../oauth2-resource-server), which has no HTTP client and so none of webflux, Reactor Netty or the OAuth2 client. A service
+> that only validates tokens should depend on it and not on this module. This module is for the authorized `WebClient` (it keeps the client
+> classes), and it still brings `oauth2-resource-server` along so that existing users compile unchanged. New code that only validates tokens
+> should not depend on `oauth2`, and the dependency of this module on `oauth2-resource-server` may be removed in a future major release.
+
 ## Overview
 
 This module provides utilities and builders for integrating OAuth2 authentication and authorization in Spring Boot applications. It supports both resource server (JWT validation) and client (authorized API calls) configurations, with special support for Auth0 and multi-issuer scenarios.
@@ -17,7 +23,7 @@ This module provides utilities and builders for integrating OAuth2 authenticatio
 
 ## Dependencies
 
-A service that only validates tokens (a resource server) needs `oauth2-resource-server`, which holds the multi-issuer resolver, the audience validator and the user information classes, and has no HTTP client. This module depends on it, so the classes are in the same packages whichever of the two you use. Use `oauth2` when you also need the authorized `WebClient`.
+A service that only validates tokens (a resource server) should depend on `oauth2-resource-server`, which holds the multi-issuer resolver, the audience validator and the user information classes, and has no HTTP client. This module depends on it, so the classes are in the same packages whichever of the two you use, but depend on this module only when you need the authorized `WebClient`.
 
 ```xml
 <dependency>
