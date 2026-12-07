@@ -54,7 +54,7 @@ Prettier for Java is enforced. Always run `mvn prettier:write` before committing
 ## Module Dependencies
 
 ```
-permission-store-proxy → organisation, oauth2
+permission-store-proxy → organisation, oauth2-resource-server
 oauth2                 → organisation, oauth2-resource-server
 oauth2-resource-server → organisation
 stopplace-changelog-starter → stopplace-changelog

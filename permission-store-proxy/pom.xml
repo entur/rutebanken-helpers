@@ -43,8 +43,13 @@
 
         <dependency>
             <groupId>org.entur.ror.helpers</groupId>
-            <artifactId>oauth2</artifactId>
+            <artifactId>oauth2-resource-server</artifactId>
             <version>${project.version}</version>
+        </dependency>
+        <!-- For the WebClient of the Baba client. The module needs no HTTP connector: the caller provides the WebClient. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webflux</artifactId>
         </dependency>
         <dependency>
             <groupId>org.jspecify</groupId>

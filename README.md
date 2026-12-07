@@ -31,7 +31,7 @@ A collection of shared Java libraries for reuse across Entur's route database, j
 ```
 permission-store-proxy
   ├── organisation
-  └── oauth2
+  └── oauth2-resource-server
 
 oauth2
   ├── oauth2-resource-server
