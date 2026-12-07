@@ -55,6 +55,7 @@
         <module>organisation</module>
         <module>slack</module>
         <module>entur-google-pubsub</module>
+        <module>oauth2-resource-server</module>
         <module>oauth2</module>
         <module>permission-store-proxy</module>
         <module>stopplace-changelog</module>
@@ -104,6 +105,11 @@
             <dependency>
                 <groupId>org.entur.ror.helpers</groupId>
                 <artifactId>organisation</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.entur.ror.helpers</groupId>
+                <artifactId>oauth2-resource-server</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

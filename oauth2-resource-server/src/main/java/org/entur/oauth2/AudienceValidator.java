@@ -24,7 +24,11 @@ public class AudienceValidator implements OAuth2TokenValidator<Jwt> {
   }
 
   public OAuth2TokenValidatorResult validate(Jwt jwt) {
-    if (audiences.stream().anyMatch(jwt.getAudience()::contains)) {
+    List<String> tokenAudiences = jwt.getAudience();
+    if (
+      tokenAudiences != null &&
+      audiences.stream().anyMatch(tokenAudiences::contains)
+    ) {
       return OAuth2TokenValidatorResult.success();
     }
     OAuth2Error error = new OAuth2Error(

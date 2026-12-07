@@ -4,26 +4,30 @@
 
 The `oauth2` module is a helper library for Spring Boot applications that provides OAuth2/JWT authentication and authorization functionality. It is designed specifically to work with Auth0 and supports multi-issuer JWT validation for Entur's authentication infrastructure.
 
+The token-validation classes (`AudienceValidator`, `JwtRoleAssignmentExtractor`, `multiissuer/*`, `user/*`) are in the module `oauth2-resource-server`, in the same packages, and this module depends on it. This module keeps the authorized HTTP clients (`AuthorizedWebClientBuilder`, `TokenService`, `OAuth2TokenService`, `AuthorizedClientServiceReactiveOAuth2AuthorizedClientManagerBuilder`), which are the ones that need webflux and the OAuth2 client.
+
 ## Package Structure
 
 ```
-org.entur.oauth2
-├── Core Authentication & Authorization
-│   └── AudienceValidator.java
-│
-├── Multi-Issuer Support
-│   ├── multiissuer/MultiIssuerAuthenticationManagerResolver.java
-│   └── multiissuer/MultiIssuerAuthenticationManagerResolverBuilder.java
-│
-├── Authorized HTTP Clients
-│   ├── AuthorizedWebClientBuilder.java
-│   ├── TokenService.java
-│   ├── OAuth2TokenService.java
-│   └── AuthorizedClientServiceReactiveOAuth2AuthorizedClientManagerBuilder.java
-│
-└── User Information Extraction
-    ├── user/DefaultJwtUserInfoExtractor.java
-    └── user/support/AuthenticationUtil.java
+oauth2 (this module)
+└── org.entur.oauth2
+    └── Authorized HTTP Clients
+        ├── AuthorizedWebClientBuilder.java
+        ├── TokenService.java
+        ├── OAuth2TokenService.java
+        └── AuthorizedClientServiceReactiveOAuth2AuthorizedClientManagerBuilder.java
+
+oauth2-resource-server (separate module, same packages, brought in by this module)
+└── org.entur.oauth2
+    ├── Core Authentication & Authorization
+    │   ├── AudienceValidator.java
+    │   └── JwtRoleAssignmentExtractor.java
+    ├── Multi-Issuer Support
+    │   ├── multiissuer/MultiIssuerAuthenticationManagerResolver.java
+    │   └── multiissuer/MultiIssuerAuthenticationManagerResolverBuilder.java
+    └── User Information Extraction
+        ├── user/DefaultJwtUserInfoExtractor.java
+        └── user/support/AuthenticationUtil.java
 ```
 
 ## Key Components
@@ -83,12 +87,10 @@ WebClient client = new AuthorizedWebClientBuilder(webClientBuilder)
 
 ## Dependencies
 
+- `oauth2-resource-server` (internal module): token validation, brought in for compatibility. It brings Spring Security OAuth2 Resource Server, Spring Security OAuth2 JOSE and the `organisation` module with it
 - Spring Boot Starter WebFlux
 - Spring Boot Starter Security
-- Spring Security OAuth2 Resource Server
-- Spring Security OAuth2 JOSE
 - Spring Security OAuth2 Client
-- Organisation module (internal dependency)
 
 ## Configuration
 
@@ -126,9 +128,12 @@ Additional Entur-specific configuration:
 
 ## Testing
 
-Test classes:
-- `DefaultJwtUserInfoExtractorTest.java`
-- `MultiIssuerAuthenticationManagerResolverTest.java`
+This module has no tests of its own. The tests for the token-validation classes are in `oauth2-resource-server/src/test/java/org/entur/oauth2/`:
+- `AudienceValidatorTest.java`
+- `JwtRoleAssignmentExtractorTest.java`
+- `MultiIssuerTokenValidationTest.java`
+- `multiissuer/MultiIssuerAuthenticationManagerResolverTest.java`
+- `user/DefaultJwtUserInfoExtractorTest.java`
 
 ## Common Use Cases
 
