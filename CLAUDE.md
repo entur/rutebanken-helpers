@@ -19,7 +19,8 @@ Multi-module Maven library project maintained by Entur. Provides shared Java uti
 | `hazelcast4-helper` | `hazelcast4-helper` | Hazelcast distributed cache setup for Kubernetes |
 | `calendar-helper` | `calendar-helper` | Day-of-week pattern detection from date sets |
 | `organisation` | `organisation` | Role-based authorization, JWT role extraction |
-| `oauth2` | `oauth2` | OAuth2/JWT auth, multi-issuer support, authorized WebClient |
+| `oauth2-resource-server` | `oauth2-resource-server` | JWT validation: multi-issuer support, audience validation, user information. No HTTP client, so no webflux or OAuth2 client on the classpath |
+| `oauth2` | `oauth2` | `oauth2-resource-server`, and the authorized WebClient |
 | `permission-store-proxy` | `permission-store-proxy` | Baba API integration for user/role management |
 | `slack` | `slack` | Slack webhook notification service |
 | `entur-google-pubsub` | `entur-google-pubsub` | Google Cloud Pub/Sub base configuration |
@@ -54,7 +55,8 @@ Prettier for Java is enforced. Always run `mvn prettier:write` before committing
 
 ```
 permission-store-proxy → organisation, oauth2
-oauth2                 → organisation
+oauth2                 → organisation, oauth2-resource-server
+oauth2-resource-server → organisation
 stopplace-changelog-starter → stopplace-changelog
 storage-aws-s3         → storage
 storage-gcp-gcs        → storage

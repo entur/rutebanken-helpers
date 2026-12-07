@@ -17,7 +17,17 @@ This module provides utilities and builders for integrating OAuth2 authenticatio
 
 ## Dependencies
 
-Add this dependency to your Maven project:
+A service that only validates tokens (a resource server) needs `oauth2-resource-server`, which holds the multi-issuer resolver, the audience validator and the user information classes, and has no HTTP client. This module depends on it, so the classes are in the same packages whichever of the two you use. Use `oauth2` when you also need the authorized `WebClient`.
+
+```xml
+<dependency>
+    <groupId>org.entur.ror.helpers</groupId>
+    <artifactId>oauth2-resource-server</artifactId>
+    <version>${rutebanken-helpers.version}</version>
+</dependency>
+```
+
+Add this dependency to your Maven project for the authorized `WebClient` as well:
 
 ```xml
 <dependency>

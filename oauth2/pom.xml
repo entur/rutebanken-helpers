@@ -17,6 +17,11 @@
             <groupId>org.entur.ror.helpers</groupId>
             <artifactId>organisation</artifactId>
             </dependency>
+        <!-- Token validation lives in its own module, which has no HTTP client; this module keeps the classes it had, through this dependency. -->
+        <dependency>
+            <groupId>org.entur.ror.helpers</groupId>
+            <artifactId>oauth2-resource-server</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.jspecify</groupId>
             <artifactId>jspecify</artifactId>

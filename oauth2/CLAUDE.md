@@ -4,6 +4,8 @@
 
 The `oauth2` module is a helper library for Spring Boot applications that provides OAuth2/JWT authentication and authorization functionality. It is designed specifically to work with Auth0 and supports multi-issuer JWT validation for Entur's authentication infrastructure.
 
+The token-validation classes (`AudienceValidator`, `JwtRoleAssignmentExtractor`, `multiissuer/*`, `user/*`) are in the module `oauth2-resource-server`, in the same packages, and this module depends on it. This module keeps the authorized HTTP clients (`AuthorizedWebClientBuilder`, `TokenService`, `OAuth2TokenService`, `AuthorizedClientServiceReactiveOAuth2AuthorizedClientManagerBuilder`), which are the ones that need webflux and the OAuth2 client.
+
 ## Package Structure
 
 ```
