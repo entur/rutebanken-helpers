@@ -18,6 +18,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoders;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
@@ -29,6 +30,8 @@ import org.springframework.util.StringUtils;
  * Auth0 issuer URI.
  * The @{@link AuthenticationManager}s are instantiated during the first request and then cached.
  * If any of the issuers is not configured, then corresponding tokens will be rejected.
+ * A token that cannot be parsed, or that comes from an issuer that is not configured, is rejected with an
+ * {@link InvalidBearerTokenException}, so that the caller answers 401 and not 500.
  */
 public class MultiIssuerAuthenticationManagerResolver
   implements AuthenticationManagerResolver<HttpServletRequest> {
@@ -158,21 +161,30 @@ public class MultiIssuerAuthenticationManagerResolver
     ) {
       return enturPartnerAuth0JwtDecoder();
     } else {
-      throw new IllegalArgumentException(
-        "Received JWT token with unknown OAuth2 issuer: " + issuer
+      throw new InvalidBearerTokenException(
+        "Received JWT token with unknown OAuth2 issuer"
       );
     }
   }
 
   private String toIssuer(HttpServletRequest request) {
+    String issuer;
     try {
       String token = this.resolver.resolve(request);
-      String issuer = JWTParser.parse(token).getJWTClaimsSet().getIssuer();
-      logger.debug("Received JWT token from OAuth2 issuer {}", issuer);
-      return issuer;
+      issuer = JWTParser.parse(token).getJWTClaimsSet().getIssuer();
     } catch (Exception e) {
-      throw new IllegalArgumentException(e);
+      throw new InvalidBearerTokenException(
+        "Received a bearer token that cannot be parsed",
+        e
+      );
     }
+    if (issuer == null) {
+      throw new InvalidBearerTokenException(
+        "Received JWT token with null OAuth2 issuer"
+      );
+    }
+    logger.debug("Received JWT token from OAuth2 issuer {}", issuer);
+    return issuer;
   }
 
   AuthenticationManager fromIssuer(String issuer) {
@@ -181,7 +193,7 @@ public class MultiIssuerAuthenticationManagerResolver
       .map(this::jwtDecoder)
       .map(this::jwtAuthenticationProvider)
       .orElseThrow(() ->
-        new IllegalArgumentException(
+        new InvalidBearerTokenException(
           "Received JWT token with null OAuth2 issuer"
         )
       )::authenticate;
