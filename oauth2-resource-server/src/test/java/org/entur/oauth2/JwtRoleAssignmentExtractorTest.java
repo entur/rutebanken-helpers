@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.rutebanken.helper.organisation.RoleAssignment;
@@ -17,25 +16,19 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 @SuppressWarnings("deprecation")
 class JwtRoleAssignmentExtractorTest {
 
-  private static JwtAuthenticationToken tokenWith(String claim, Object value) {
-    Jwt jwt = Jwt
+  private static Jwt.Builder jwt() {
+    return Jwt
       .withTokenValue("token")
       .header("alg", "none")
-      .claim("sub", "someone")
-      .claim(claim, value)
-      .issuedAt(Instant.now())
-      .expiresAt(Instant.now().plusSeconds(60))
-      .build();
-    return new JwtAuthenticationToken(jwt);
+      .claim("sub", "someone");
+  }
+
+  private static JwtAuthenticationToken tokenWith(String claim, Object value) {
+    return new JwtAuthenticationToken(jwt().claim(claim, value).build());
   }
 
   private static JwtAuthenticationToken tokenWithoutRoles() {
-    Jwt jwt = Jwt
-      .withTokenValue("token")
-      .header("alg", "none")
-      .claim("sub", "someone")
-      .build();
-    return new JwtAuthenticationToken(jwt);
+    return new JwtAuthenticationToken(jwt().build());
   }
 
   @Test
@@ -98,9 +91,7 @@ class JwtRoleAssignmentExtractorTest {
 
   @Test
   void roleAssignmentsComeBeforePermissions() {
-    Jwt jwt = Jwt
-      .withTokenValue("token")
-      .header("alg", "none")
+    Jwt jwt = jwt()
       .claim(
         "role_assignments",
         List.of("{\"r\":\"editRouteData\",\"o\":\"AAA\"}")

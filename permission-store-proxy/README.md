@@ -157,7 +157,7 @@ Both extractors implement short-lived caching using Caffeine:
 This module depends on:
 
 - **organisation**: Role assignment and user info interfaces
-- **oauth2**: OAuth2 helper utilities
+- **oauth2-resource-server**: JWT validation and user information helpers
 - **Spring WebFlux**: Reactive WebClient for HTTP calls
 - **Caffeine**: High-performance caching library
 - **Spring Security OAuth2**: JWT token processing
@@ -196,7 +196,7 @@ For issues and questions, please refer to the [rutebanken-helpers](https://githu
 ## Related Modules
 
 - **[organisation](../organisation/README.md)**: Core organization and role assignment interfaces
-- **[oauth2](../oauth2/README.md)**: OAuth2 helper utilities
+- **[oauth2-resource-server](../oauth2-resource-server/README.md)**: JWT validation and user information helpers
 
 ---
 

@@ -55,7 +55,7 @@ This module serves as a proxy/adapter layer between Spring Security OAuth2 authe
 ```
 permission-store-proxy
 ├── organisation (sibling module)
-├── oauth2 (sibling module)
+├── oauth2-resource-server (sibling module)
 ├── caffeine (caching)
 └── Spring WebFlux (reactive WebClient)
 ```
@@ -158,4 +158,4 @@ Licensed under EUPL v1.2 - See pom.xml for details.
 ## Related Modules
 
 - **organisation**: Defines `RoleAssignment` and `RoleAssignmentExtractor` interfaces
-- **oauth2**: OAuth2 helper utilities
+- **oauth2-resource-server**: JWT validation and user information helpers

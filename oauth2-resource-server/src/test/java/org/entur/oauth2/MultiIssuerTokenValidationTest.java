@@ -16,16 +16,13 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import org.entur.oauth2.multiissuer.MultiIssuerAuthenticationManagerResolver;
 import org.entur.oauth2.multiissuer.MultiIssuerAuthenticationManagerResolverBuilder;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockFilterChain;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Validates tokens through the filter that a request passes, against two issuers that serve their
@@ -43,6 +40,7 @@ class MultiIssuerTokenValidationTest {
   private static String internalIssuer;
   private static String partnerIssuer;
   private static MultiIssuerAuthenticationManagerResolver resolver;
+  private static final JsonMapper JSON = new JsonMapper();
 
   @BeforeAll
   static void start() throws Exception {
@@ -85,11 +83,18 @@ class MultiIssuerTokenValidationTest {
         String body = null;
         if (path.endsWith("openid-configuration")) {
           body =
-            "{\"issuer\":\"" +
-            issuer +
-            "\",\"jwks_uri\":\"" +
-            issuer +
-            "jwks.json\",\"subject_types_supported\":[\"public\"],\"id_token_signing_alg_values_supported\":[\"RS256\"]}";
+            JSON.writeValueAsString(
+              Map.of(
+                "issuer",
+                issuer,
+                "jwks_uri",
+                issuer + "jwks.json",
+                "subject_types_supported",
+                List.of("public"),
+                "id_token_signing_alg_values_supported",
+                List.of("RS256")
+              )
+            );
         } else if (path.endsWith("jwks.json")) {
           body = new JWKSet(key.toPublicJWK()).toString();
         }
@@ -113,35 +118,27 @@ class MultiIssuerTokenValidationTest {
     RSAKey signedWith,
     long expiresInSeconds
   ) throws Exception {
-    JWTClaimsSet claims = new JWTClaimsSet.Builder()
+    JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
       .issuer(issuer)
       .subject("someone")
-      .claim("aud", audience)
       .expirationTime(
         new Date(System.currentTimeMillis() + expiresInSeconds * 1000)
-      )
-      .build();
+      );
+    if (audience != null) {
+      claims.claim("aud", audience);
+    }
     SignedJWT jwt = new SignedJWT(
       new JWSHeader.Builder(JWSAlgorithm.RS256)
         .keyID(signedWith.getKeyID())
         .build(),
-      claims
+      claims.build()
     );
     jwt.sign(new RSASSASigner(signedWith));
     return jwt.serialize();
   }
 
   private static int statusOf(String token) throws Exception {
-    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
-    request.addHeader("Authorization", "Bearer " + token);
-    MockHttpServletResponse response = new MockHttpServletResponse();
-    try {
-      new BearerTokenAuthenticationFilter(resolver)
-        .doFilter(request, response, new MockFilterChain());
-    } finally {
-      SecurityContextHolder.clearContext();
-    }
-    return response.getStatus();
+    return BearerTokenStatus.statusOf(resolver, "Bearer " + token);
   }
 
   @Test
@@ -238,17 +235,6 @@ class MultiIssuerTokenValidationTest {
 
   @Test
   void refusesATokenWithNoAudience() throws Exception {
-    JWTClaimsSet claims = new JWTClaimsSet.Builder()
-      .issuer(internalIssuer)
-      .subject("someone")
-      .expirationTime(new Date(System.currentTimeMillis() + 3_600_000))
-      .build();
-    SignedJWT jwt = new SignedJWT(
-      new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(),
-      claims
-    );
-    jwt.sign(new RSASSASigner(key));
-
-    assertEquals(401, statusOf(jwt.serialize()));
+    assertEquals(401, statusOf(token(internalIssuer, null, key, 3600)));
   }
 }

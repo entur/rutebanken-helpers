@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
@@ -13,14 +12,15 @@ import org.springframework.security.oauth2.jwt.Jwt;
 
 class AudienceValidatorTest {
 
-  private static Jwt tokenFor(Object audience) {
+  private static Jwt.Builder jwt() {
     return Jwt
       .withTokenValue("token")
       .header("alg", "none")
-      .claim("aud", audience)
-      .issuedAt(Instant.now())
-      .expiresAt(Instant.now().plusSeconds(60))
-      .build();
+      .claim("sub", "someone");
+  }
+
+  private static Jwt tokenFor(Object audience) {
+    return jwt().claim("aud", audience).build();
   }
 
   @Test
@@ -61,13 +61,9 @@ class AudienceValidatorTest {
 
   @Test
   void refusesATokenWithNoAudience() {
-    Jwt token = Jwt
-      .withTokenValue("token")
-      .header("alg", "none")
-      .claim("sub", "someone")
-      .build();
-
-    assertTrue(new AudienceValidator("api").validate(token).hasErrors());
+    assertTrue(
+      new AudienceValidator("api").validate(jwt().build()).hasErrors()
+    );
   }
 
   @Test
