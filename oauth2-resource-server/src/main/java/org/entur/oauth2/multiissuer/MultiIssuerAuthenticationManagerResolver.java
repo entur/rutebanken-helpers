@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -19,6 +20,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoders;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
@@ -32,6 +34,9 @@ import org.springframework.util.StringUtils;
  * If any of the issuers is not configured, then corresponding tokens will be rejected.
  * A token that cannot be parsed, or that comes from an issuer that is not configured, is rejected with an
  * {@link InvalidBearerTokenException}, so that the caller answers 401 and not 500.
+ * <p>
+ * A caller that has no servlet request, such as a service on Netty that reads the token from its own protocol, uses
+ * {@link #authenticate(String)} with the bearer token itself.
  */
 public class MultiIssuerAuthenticationManagerResolver
   implements AuthenticationManagerResolver<HttpServletRequest> {
@@ -168,9 +173,21 @@ public class MultiIssuerAuthenticationManagerResolver
   }
 
   private String toIssuer(HttpServletRequest request) {
+    String token;
+    try {
+      token = this.resolver.resolve(request);
+    } catch (Exception e) {
+      throw new InvalidBearerTokenException(
+        "Received a bearer token that cannot be parsed",
+        e
+      );
+    }
+    return toIssuer(token);
+  }
+
+  private String toIssuer(String token) {
     String issuer;
     try {
-      String token = this.resolver.resolve(request);
       issuer = JWTParser.parse(token).getJWTClaimsSet().getIssuer();
     } catch (Exception e) {
       throw new InvalidBearerTokenException(
@@ -205,6 +222,31 @@ public class MultiIssuerAuthenticationManagerResolver
         toIssuer(request),
         this::fromIssuer
       );
+  }
+
+  /**
+   * Authenticate a bearer token that does not come from a servlet request: the token is parsed for its issuer, the
+   * {@link AuthenticationManager} of that issuer validates it (signature, issuer, audience, expiry), and the result is
+   * returned, a {@link org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken}
+   * that holds the validated {@link Jwt}.
+   *
+   * @param bearerToken the token, without the {@code Bearer } prefix
+   * @return the authenticated token
+   * @throws InvalidBearerTokenException if the token is null, cannot be parsed, has no issuer or an issuer that is not
+   *     configured, or is refused by the validation of its issuer; the same refusal as for a request, which the caller
+   *     answers with 401
+   * @throws IllegalArgumentException if the issuer is configured but cannot be reached when its decoder is first built;
+   *     the decoder is built again at the next call
+   * @throws org.springframework.security.authentication.AuthenticationServiceException if the keys of the issuer
+   *     cannot be fetched for a key that the decoder has not seen
+   *     (neither is a refusal of the token: the caller answers 5xx)
+   */
+  public Authentication authenticate(String bearerToken) {
+    return this.authenticationManagers.computeIfAbsent(
+        toIssuer(bearerToken),
+        this::fromIssuer
+      )
+      .authenticate(new BearerTokenAuthenticationToken(bearerToken));
   }
 
   private JwtAuthenticationProvider jwtAuthenticationProvider(
