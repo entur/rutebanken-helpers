@@ -22,7 +22,7 @@
     <parent>
         <groupId>org.entur.ror</groupId>
         <artifactId>superpom</artifactId>
-        <version>7.4.0</version>
+        <version>7.7.0</version>
     </parent>
 
     <groupId>org.entur.ror.helpers</groupId>
@@ -91,7 +91,7 @@
         <testcontainers-junit-jupiter.version>1.21.4</testcontainers-junit-jupiter.version>
         <testcontainers-gcloud.version>1.21.4</testcontainers-gcloud.version>
         <testcontainers-localstack.version>1.21.4</testcontainers-localstack.version>
-        <spring-boot-loader-tools.version>4.1.2</spring-boot-loader-tools.version>
+        <spring-boot-loader-tools.version>4.2.0</spring-boot-loader-tools.version>
 
         <!-- empty argLine property, the value is set up by Jacoco during unit tests execution -->
         <argLine/>
