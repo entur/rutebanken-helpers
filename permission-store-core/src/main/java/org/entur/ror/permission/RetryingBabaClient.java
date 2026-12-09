@@ -5,9 +5,10 @@ import java.util.function.Function;
 import org.rutebanken.helper.organisation.RoleAssignment;
 
 /**
- * Tries a {@link BabaClient} again when that can help, the same way for every transport: a server error, a timeout and
- * an unreachable Baba are tried again, up to {@code attempts} calls in all; another failure is not, since Baba has said
- * what it says.
+ * Tries a {@link BabaClient} again when that can help, the same way for every transport: a server error and an
+ * unreachable Baba are tried again, up to {@code attempts} calls in all; another failure is not, since Baba has said
+ * what it says. A timeout is not tried again either: the call has already waited as long as the transport allows, and
+ * a repeat would double the wait of the caller for an answer that is as likely not to come.
  * <p>
  * {@link BabaException.Kind#UNAUTHORIZED} means Baba refused the token. The transport has dropped it, so the call is made
  * once more, with a new token, and that does not use up an attempt. A second refusal is thrown.
@@ -64,7 +65,7 @@ public final class RetryingBabaClient implements BabaClient {
             }
             refused = true;
           }
-          case SERVER_ERROR, TIMEOUT, UNREACHABLE -> {
+          case SERVER_ERROR, UNREACHABLE -> {
             last = e;
             tried++;
           }

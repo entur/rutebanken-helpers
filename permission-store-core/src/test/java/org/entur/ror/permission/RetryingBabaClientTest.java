@@ -74,10 +74,10 @@ class RetryingBabaClientTest {
   }
 
   @Test
-  void aTimeoutAndAnUnreachableBabaAreTriedAgain() {
+  void anUnreachableBabaIsTriedAgain() {
     ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.TIMEOUT))
       .then(failure(BabaException.Kind.UNREACHABLE))
+      .then(failure(BabaException.Kind.SERVER_ERROR))
       .then("viewer");
     assertEquals(
       "viewer",
@@ -87,9 +87,22 @@ class RetryingBabaClientTest {
   }
 
   @Test
-  void theLastFailureIsThrownWhenTheAttemptsAreUsedUp() {
+  void aTimeoutIsNotTriedAgain() {
     ScriptedClient scripted = new ScriptedClient()
       .then(failure(BabaException.Kind.TIMEOUT))
+      .then("viewer");
+    BabaException e = assertThrows(
+      BabaException.class,
+      () -> new RetryingBabaClient(scripted, 3).roleAssignments(USER)
+    );
+    assertEquals(BabaException.Kind.TIMEOUT, e.kind());
+    assertEquals(1, scripted.calls);
+  }
+
+  @Test
+  void theLastFailureIsThrownWhenTheAttemptsAreUsedUp() {
+    ScriptedClient scripted = new ScriptedClient()
+      .then(failure(BabaException.Kind.UNREACHABLE))
       .then(failure(BabaException.Kind.SERVER_ERROR));
     BabaException e = assertThrows(
       BabaException.class,
