@@ -11,7 +11,7 @@ The Baba types and the extension point, with no HTTP client: no webflux, Reactor
 
 - `BabaClient`: the two questions put to Baba (role assignments, user). A failure is a `BabaException` with a `Kind` (unauthorized, client error, server error, timeout, unreachable, bad response).
 - `RetryingBabaClient`: wraps any `BabaClient`. A server error and an unreachable Baba are tried again, up to `attempts` calls in all. A timeout is not: the call has waited as long as the transport allows. `UNAUTHORIZED` (the transport has dropped its token) is tried once more without using up an attempt. Other failures are not tried again. The total wait is up to `attempts` times the timeout of the transport, plus one more for the free 401 repeat; a stall is one timeout.
-- `BabaJson`: the body of a request and a strict reading of the answers (a JSON array of role assignments; one JSON object, or a list of one, for a user). A role assignment with a field other than `r`, `o`, `z`, `e` grants nothing and is logged by field name.
+- `BabaWireFormat`: the body of a request and a strict reading of the answers (a JSON array of role assignments; one JSON object, or a list of one, for a user). A role assignment with a field other than `r`, `o`, `z`, `e` grants nothing and is logged by field name.
 - `CachingBabaClient`: wraps any `BabaClient`. Callers that ask about one user at once share one call. An answer is kept for `ttl` and a `BabaException` for `failureTtl` (short), and is thrown again. An answer is not used after its time has run out.
 - `ClientBabaRoleAssignmentExtractor`, `ClientBabaUserInfoExtractor`: the Spring-facing extractors over a `BabaClient`. The user-info extractor names a user without contact details by the username; the proxy extractor throws in that case.
 

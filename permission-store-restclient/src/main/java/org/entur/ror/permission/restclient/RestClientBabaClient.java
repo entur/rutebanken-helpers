@@ -21,8 +21,8 @@ import org.entur.ror.permission.AuthenticatedUser;
 import org.entur.ror.permission.BabaClient;
 import org.entur.ror.permission.BabaException;
 import org.entur.ror.permission.BabaException.Kind;
-import org.entur.ror.permission.BabaJson;
 import org.entur.ror.permission.BabaUser;
+import org.entur.ror.permission.BabaWireFormat;
 import org.rutebanken.helper.organisation.RoleAssignment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -127,7 +127,7 @@ public class RestClientBabaClient implements BabaClient {
     return ask(
       "/roleAssignments",
       user,
-      answer -> BabaJson.roleAssignments(answer.status(), answer.body())
+      answer -> BabaWireFormat.roleAssignments(answer.status(), answer.body())
     );
   }
 
@@ -136,7 +136,7 @@ public class RestClientBabaClient implements BabaClient {
     return ask(
       "/authenticatedUser",
       user,
-      answer -> BabaJson.user(answer.body())
+      answer -> BabaWireFormat.user(answer.body())
     );
   }
 
@@ -197,7 +197,7 @@ public class RestClientBabaClient implements BabaClient {
       // the caller has been told, and a supplier may have swallowed the interrupt: send nothing
       throw new BabaException(Kind.UNREACHABLE, "the caller has given up");
     }
-    Answer answer = send(path, token, BabaJson.requestBody(user));
+    Answer answer = send(path, token, BabaWireFormat.requestBody(user));
     int status = answer.status();
     if (status >= 200 && status < 300) {
       return parse.apply(answer);

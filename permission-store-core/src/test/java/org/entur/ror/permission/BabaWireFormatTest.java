@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.rutebanken.helper.organisation.RoleAssignment;
 import org.slf4j.LoggerFactory;
 
-class BabaJsonTest {
+class BabaWireFormatTest {
 
   private static BabaException.Kind kindOf(Runnable action) {
     return assertThrows(BabaException.class, action::run).kind();
@@ -19,7 +19,7 @@ class BabaJsonTest {
 
   @Test
   void anArrayOfRoleAssignments() {
-    List<RoleAssignment> roles = BabaJson.roleAssignments(
+    List<RoleAssignment> roles = BabaWireFormat.roleAssignments(
       200,
       """
       [{"r":"viewer","o":"RB","e":{"StopPlace":["!tramStop"]}},{"r":"editor","o":"RB","z":"01"}]
@@ -34,7 +34,7 @@ class BabaJsonTest {
 
   @Test
   void aFieldThatIsNotKnownGrantsNothing() {
-    List<RoleAssignment> roles = BabaJson.roleAssignments(
+    List<RoleAssignment> roles = BabaWireFormat.roleAssignments(
       200,
       "[{\"r\":\"viewer\",\"o\":\"RB\",\"validUntil\":\"2027-01-01\"},{\"r\":\"editor\",\"o\":\"RB\"}]"
     );
@@ -43,12 +43,12 @@ class BabaJsonTest {
 
   @Test
   void theWarningForAnUnknownFieldNamesTheFieldAndNotTheValues() {
-    Logger logger = (Logger) LoggerFactory.getLogger(BabaJson.class);
+    Logger logger = (Logger) LoggerFactory.getLogger(BabaWireFormat.class);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
     appender.start();
     logger.addAppender(appender);
     try {
-      BabaJson.roleAssignments(
+      BabaWireFormat.roleAssignments(
         200,
         "[{\"r\":\"secretrole\",\"o\":\"secretorg\",\"validUntil\":\"secretdate\"}]"
       );
@@ -67,13 +67,13 @@ class BabaJsonTest {
 
   @Test
   void theWarningIsOneLineAndCapped() {
-    Logger logger = (Logger) LoggerFactory.getLogger(BabaJson.class);
+    Logger logger = (Logger) LoggerFactory.getLogger(BabaWireFormat.class);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
     appender.start();
     logger.addAppender(appender);
     String longName = "x".repeat(500);
     try {
-      BabaJson.roleAssignments(
+      BabaWireFormat.roleAssignments(
         200,
         "[{\"r\":\"viewer\",\"bad\\nname \\u001b[31m\":1,\"" +
         longName +
@@ -101,8 +101,8 @@ class BabaJsonTest {
 
   @Test
   void emptyAnswers() {
-    assertEquals(List.of(), BabaJson.roleAssignments(200, "[]"));
-    assertEquals(List.of(), BabaJson.roleAssignments(204, ""));
+    assertEquals(List.of(), BabaWireFormat.roleAssignments(200, "[]"));
+    assertEquals(List.of(), BabaWireFormat.roleAssignments(204, ""));
   }
 
   @Test
@@ -113,7 +113,7 @@ class BabaJsonTest {
     )) {
       assertEquals(
         BabaException.Kind.BAD_RESPONSE,
-        kindOf(() -> BabaJson.roleAssignments(200, body)),
+        kindOf(() -> BabaWireFormat.roleAssignments(200, body)),
         body
       );
     }
@@ -121,15 +121,16 @@ class BabaJsonTest {
 
   @Test
   void aUserIsOneObjectOrAListOfOne() {
-    assertEquals("u", BabaJson.user("{\"username\":\"u\"}").username);
+    assertEquals("u", BabaWireFormat.user("{\"username\":\"u\"}").username);
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.user("{\"username\":\"u\"}\n{\"username\":\"v\"}\n")
+      kindOf(() ->
+        BabaWireFormat.user("{\"username\":\"u\"}\n{\"username\":\"v\"}\n")
       )
     );
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.user(""))
+      kindOf(() -> BabaWireFormat.user(""))
     );
   }
 
@@ -137,7 +138,7 @@ class BabaJsonTest {
   void noBodyIsNotAnAnswer() {
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.roleAssignments(200, "  "))
+      kindOf(() -> BabaWireFormat.roleAssignments(200, "  "))
     );
   }
 
@@ -160,7 +161,7 @@ class BabaJsonTest {
     )) {
       assertEquals(
         BabaException.Kind.BAD_RESPONSE,
-        kindOf(() -> BabaJson.roleAssignments(200, body)),
+        kindOf(() -> BabaWireFormat.roleAssignments(200, body)),
         body
       );
     }
@@ -171,7 +172,7 @@ class BabaJsonTest {
     BabaException e = assertThrows(
       BabaException.class,
       () ->
-        BabaJson.roleAssignments(
+        BabaWireFormat.roleAssignments(
           200,
           "[{\"r\":\"viewer\",\"o\":\"secretorg\",\"e\":[]}]"
         )
@@ -186,7 +187,7 @@ class BabaJsonTest {
     }
     BabaException notJson = assertThrows(
       BabaException.class,
-      () -> BabaJson.roleAssignments(200, "[secretbody")
+      () -> BabaWireFormat.roleAssignments(200, "[secretbody")
     );
     assertFalse(String.valueOf(notJson.getMessage()).contains("secret"));
     for (
@@ -208,7 +209,7 @@ class BabaJsonTest {
     for (String body : bodies) {
       BabaException e = assertThrows(
         BabaException.class,
-        () -> BabaJson.roleAssignments(200, body)
+        () -> BabaWireFormat.roleAssignments(200, body)
       );
       assertEquals(BabaException.Kind.BAD_RESPONSE, e.kind());
       assertNull(e.getCause());
@@ -223,7 +224,7 @@ class BabaJsonTest {
       .withIssuer("https://example.org/")
       .withOrganisationId(7)
       .build();
-    String body = BabaJson.requestBody(user);
+    String body = BabaWireFormat.requestBody(user);
     assertTrue(body.contains("\"subject\":\"s1\""), body);
     assertTrue(body.contains("\"organisationId\":7"), body);
     assertTrue(body.contains("\"issuer\":\"https://example.org/\""), body);
@@ -231,7 +232,7 @@ class BabaJsonTest {
 
   @Test
   void exactlyOneUser() {
-    BabaUser user = BabaJson.user(
+    BabaUser user = BabaWireFormat.user(
       "[{\"username\":\"kari\",\"isClient\":false,\"contactDetails\":{\"firstName\":\"Kari\",\"lastName\":\"Nordmann\",\"email\":\"k@example.org\"},\"other\":1}]"
     );
     assertEquals("kari", user.username);
@@ -243,7 +244,7 @@ class BabaJsonTest {
     for (String body : List.of("[null]", "[1]", "[\"kari\"]", "[[]]")) {
       assertEquals(
         BabaException.Kind.BAD_RESPONSE,
-        kindOf(() -> BabaJson.user(body)),
+        kindOf(() -> BabaWireFormat.user(body)),
         body
       );
     }
@@ -253,7 +254,9 @@ class BabaJsonTest {
   void aUserWithTheSameFieldTwiceIsNotAnAnswer() {
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.user("[{\"username\":\"a\",\"username\":\"b\"}]"))
+      kindOf(() ->
+        BabaWireFormat.user("[{\"username\":\"a\",\"username\":\"b\"}]")
+      )
     );
   }
 
@@ -261,11 +264,13 @@ class BabaJsonTest {
   void noUserOrManyUsersIsNotAnAnswer() {
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.user("[]"))
+      kindOf(() -> BabaWireFormat.user("[]"))
     );
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.user("[{\"username\":\"a\"},{\"username\":\"b\"}]"))
+      kindOf(() ->
+        BabaWireFormat.user("[{\"username\":\"a\"},{\"username\":\"b\"}]")
+      )
     );
   }
 
