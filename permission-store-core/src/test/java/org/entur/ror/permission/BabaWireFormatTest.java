@@ -42,6 +42,71 @@ class BabaWireFormatTest {
   }
 
   @Test
+  void ignoringUnknownFieldsKeepsTheAssignmentAndDoesNotWarn() {
+    Logger logger = (Logger) LoggerFactory.getLogger(BabaWireFormat.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    List<RoleAssignment> roles;
+    try {
+      roles =
+        BabaWireFormat.roleAssignments(
+          200,
+          "[{\"r\":\"viewer\",\"o\":\"RB\",\"validUntil\":\"2027-01-01\"},{\"r\":\"editor\",\"o\":\"RB\"}]",
+          BabaWireFormat.UnknownFields.IGNORE
+        );
+    } finally {
+      logger.detachAppender(appender);
+    }
+    assertEquals(
+      List.of("viewer", "editor"),
+      roles.stream().map(r -> r.r).toList()
+    );
+    assertEquals(
+      0,
+      appender.list
+        .stream()
+        .filter(event -> event.getLevel() == Level.WARN)
+        .count()
+    );
+  }
+
+  @Test
+  void aNullTreatmentOfUnknownFieldsIsRefused() {
+    assertThrows(
+      NullPointerException.class,
+      () ->
+        BabaWireFormat.roleAssignments(
+          200,
+          "[{\"r\":\"viewer\",\"validUntil\":\"2027-01-01\"}]",
+          null
+        )
+    );
+  }
+
+  @Test
+  void theTwoArgumentFormDropsAndDropIsTheExplicitDefault() {
+    String body =
+      "[{\"r\":\"viewer\",\"validUntil\":\"2027-01-01\"},{\"r\":\"editor\"}]";
+    assertEquals(
+      List.of("editor"),
+      BabaWireFormat.roleAssignments(200, body).stream().map(r -> r.r).toList()
+    );
+    assertEquals(
+      List.of("editor"),
+      BabaWireFormat
+        .roleAssignments(
+          200,
+          body,
+          BabaWireFormat.UnknownFields.DROP_ASSIGNMENT
+        )
+        .stream()
+        .map(r -> r.r)
+        .toList()
+    );
+  }
+
+  @Test
   void theWarningForAnUnknownFieldNamesTheFieldAndNotTheValues() {
     Logger logger = (Logger) LoggerFactory.getLogger(BabaWireFormat.class);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -275,8 +340,9 @@ class BabaWireFormatTest {
   }
 
   /**
-   * A role assignment with a field that is not r, o, z or e is dropped, so a field added to RoleAssignment would take the
-   * access of every assignment from the users of this reader. This fails first.
+   * In DROP_ASSIGNMENT mode, a role assignment with a field that is not r, o, z or e is dropped, so a field added to
+   * RoleAssignment would take the access of every assignment from the users of this reader (in IGNORE mode its limit
+   * would not be applied). This fails first.
    */
   @Test
   void theFieldsOfARoleAssignmentAreTheOnesTheReaderKnows() {

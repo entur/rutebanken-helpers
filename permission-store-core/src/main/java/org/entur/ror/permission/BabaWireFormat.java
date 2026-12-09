@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.rutebanken.helper.organisation.RoleAssignment;
@@ -29,8 +30,8 @@ import tools.jackson.databind.type.LogicalType;
  * The reading is strict where a mistake would widen access. An answer is a JSON array of role assignments, or for a user
  * one object or a list of one. A scalar of the wrong type is not turned into text, a field that is given twice and
  * anything after the answer make the answer not valid. A role assignment with a field that is not known (r, o, z, e)
- * may carry a limit that {@link RoleAssignment} does not model, so it grants nothing: it is left out, and a warning
- * names the fields. Messages never carry the body.
+ * may carry a limit that {@link RoleAssignment} does not model, so by default it grants nothing: it is left out, and a
+ * warning names the fields (see {@link UnknownFields}). Messages never carry the body.
  */
 public final class BabaWireFormat {
 
@@ -78,6 +79,17 @@ public final class BabaWireFormat {
     }
   }
 
+  /** What the reader does with a role assignment that has a field {@link RoleAssignment} does not model. */
+  public enum UnknownFields {
+    /**
+     * The assignment is left out and a warning is logged: it may carry a limit that cannot be applied, so it grants
+     * nothing. The default of {@link #roleAssignments(int, String)}.
+     */
+    DROP_ASSIGNMENT,
+    /** The field is ignored and the assignment is kept, as a decoder that does not fail on unknown fields does. */
+    IGNORE,
+  }
+
   private BabaWireFormat() {}
 
   /** The body of a request: the claims of the user, as the WebClient adapter sends them. */
@@ -92,8 +104,21 @@ public final class BabaWireFormat {
     }
   }
 
-  /** The answer to a role assignments question: a JSON array. A 204 says there are none. */
+  /** The answer to a role assignments question: a JSON array. A 204 says there are none. Unknown fields drop the assignment. */
   public static List<RoleAssignment> roleAssignments(int status, String body) {
+    return roleAssignments(status, body, UnknownFields.DROP_ASSIGNMENT);
+  }
+
+  /**
+   * The answer to a role assignments question, with the given treatment of fields that {@link RoleAssignment} does not
+   * model. Only {@link UnknownFields#IGNORE} keeps such an assignment; any other value drops it.
+   */
+  public static List<RoleAssignment> roleAssignments(
+    int status,
+    String body,
+    UnknownFields unknownFields
+  ) {
+    Objects.requireNonNull(unknownFields, "unknownFields");
     if (body.isBlank()) {
       if (status == 204) {
         return List.of();
@@ -114,7 +139,7 @@ public final class BabaWireFormat {
       if (dto == null || dto.r == null) {
         throw bad("a role assignment of Baba has no role");
       }
-      if (!dto.unknown.isEmpty()) {
+      if (!dto.unknown.isEmpty() && unknownFields != UnknownFields.IGNORE) {
         LOGGER.warn(
           "Baba sent a role assignment with fields that are not known ({}), which grants nothing",
           loggable(List.copyOf(dto.unknown))
