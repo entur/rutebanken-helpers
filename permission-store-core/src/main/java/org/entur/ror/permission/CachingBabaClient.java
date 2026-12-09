@@ -20,6 +20,9 @@ import org.rutebanken.helper.organisation.RoleAssignment;
  * A {@link BabaException} is kept for {@code failureTtl}, which is normally short, so that an outage is not a storm of
  * calls; the same kind and status are thrown again. Any other exception is a bug and is not kept. An answer is never used
  * after its time has run out. The cache is bounded by {@code maxEntries} for each question.
+ * <p>
+ * Callers that ask about one user wait for the call of the first, however long it takes: the delegate must return or throw
+ * in a bounded time.
  */
 public final class CachingBabaClient implements BabaClient {
 
@@ -177,7 +180,8 @@ public final class CachingBabaClient implements BabaClient {
           mine.complete(new Outcome<>(null, e));
         }
         throw e;
-      } catch (RuntimeException | Error e) {
+      } catch (Throwable e) {
+        // whatever the call throws, the future is completed: a future left open parks every later caller for this user
         mine.completeExceptionally(e);
         throw e;
       }

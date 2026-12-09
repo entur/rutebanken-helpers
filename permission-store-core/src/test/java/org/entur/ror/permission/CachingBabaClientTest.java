@@ -434,4 +434,47 @@ class CachingBabaClientTest {
       () -> new CachingBabaClient(fake, TTL, FAILURE_TTL, 0)
     );
   }
+
+  @SuppressWarnings("unchecked")
+  private static <T extends Throwable> RuntimeException sneaky(Throwable t)
+    throws T {
+    throw (T) t;
+  }
+
+  @Test
+  void aCheckedThrowableFromTheCallDoesNotLeaveTheNextCallWaiting() {
+    AtomicInteger calls = new AtomicInteger();
+    CachingBabaClient client = new CachingBabaClient(
+      new BabaClient() {
+        @Override
+        public List<RoleAssignment> roleAssignments(AuthenticatedUser user) {
+          if (calls.incrementAndGet() == 1) {
+            throw CachingBabaClientTest.<RuntimeException>sneaky(
+              new java.io.IOException("a checked throwable")
+            );
+          }
+          return List.of(role("r"));
+        }
+
+        @Override
+        public BabaUser user(AuthenticatedUser user) {
+          return new BabaUser();
+        }
+      },
+      TTL,
+      FAILURE_TTL,
+      10
+    );
+
+    assertThrows(
+      java.io.IOException.class,
+      () -> client.roleAssignments(user("a"))
+    );
+
+    assertTimeoutPreemptively(
+      Duration.ofSeconds(2),
+      () -> assertEquals(1, client.roleAssignments(user("a")).size())
+    );
+    assertEquals(2, calls.get());
+  }
 }

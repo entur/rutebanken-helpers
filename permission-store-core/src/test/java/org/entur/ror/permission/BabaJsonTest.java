@@ -296,4 +296,27 @@ class BabaJsonTest {
       )
     );
   }
+
+  /**
+   * A role assignment with a field that is not r, o, z or e is dropped, so a field added to RoleAssignment would take the
+   * access of every assignment from the users of this reader. This fails first.
+   */
+  @Test
+  void theFieldsOfARoleAssignmentAreTheOnesTheReaderKnows() {
+    RoleAssignment roleAssignment = new RoleAssignment();
+    roleAssignment.r = "viewer";
+    roleAssignment.o = "RB";
+    roleAssignment.z = "01";
+    roleAssignment.e = java.util.Map.of("StopPlace", List.of("x"));
+
+    java.util.Set<String> written = new java.util.TreeSet<>(
+      tools.jackson.databind.json.JsonMapper
+        .builder()
+        .build()
+        .valueToTree(roleAssignment)
+        .propertyNames()
+    );
+
+    assertEquals(java.util.Set.of("r", "o", "z", "e"), written);
+  }
 }
