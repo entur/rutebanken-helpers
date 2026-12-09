@@ -1,10 +1,9 @@
 package org.entur.ror.permission.restclient;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -15,6 +14,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.entur.ror.permission.AuthenticatedUser;
 import org.entur.ror.permission.BabaClient;
@@ -33,39 +34,43 @@ import org.springframework.web.client.RestClientException;
  * A {@link BabaClient} on Spring's {@code RestClient}: {@code POST <base>/roleAssignments} and
  * {@code POST <base>/authenticatedUser} with the claims of the user, authorized with a token of this service.
  * <p>
- * One request for each call. The wait for the answer is bounded by {@code timeout}, the body included. The timeout is a
- * total deadline from the send, the connect included; {@link BabaTokenSupplier#token()} is not covered by it. A connect
- * that takes longer than the fixed 2 seconds is also a {@link Kind#TIMEOUT}. A 401 means Baba
- * refused the token: it is dropped with {@link BabaTokenSupplier#invalidate} and {@link Kind#UNAUTHORIZED} is thrown. Wrap
- * the client in a {@link org.entur.ror.permission.RetryingBabaClient} to repeat a call, and that in a
+ * One request for each call. A call waits at most {@code timeout} for everything: the token from
+ * {@link BabaTokenSupplier#token()}, the connect, the headers and the body. A call that takes longer is a
+ * {@link Kind#TIMEOUT}, and the caller is released at once. A 401 means Baba refused the token: it is dropped with
+ * {@link BabaTokenSupplier#invalidate} and {@link Kind#UNAUTHORIZED} is thrown. Wrap the client in a
+ * {@link org.entur.ror.permission.RetryingBabaClient} to repeat a call, and that in a
  * {@link org.entur.ror.permission.CachingBabaClient} to keep answers.
+ * <p>
+ * The call runs on a worker thread of this class, and the caller waits for it: an interrupt of the caller ends the wait
+ * with its flag set again, on every Java version (the body stream of Java 17 swallows an interrupt of the thread that
+ * reads). The token supplier is therefore called on that worker, not on the caller's thread, so it must not depend on
+ * the caller's thread (a security context, say). A worker that is released is interrupted and ends at the latest when the
+ * read timeout, which is a second longer than {@code timeout}, closes the body; one that is stuck in
+ * {@code token()} is held until that returns.
  * No message carries a token, the claims of the user or the body of an answer.
  */
 public class RestClientBabaClient implements BabaClient {
 
   private static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
+  private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
+  private static final Duration BACKSTOP = Duration.ofSeconds(1);
 
-  /**
-   * Reads the bodies. The JDK's body stream of Java 17 swallows an interrupt of the thread that reads, and goes on
-   * reading with the flag cleared, so the caller does not read: it waits for a worker, which an interrupt does wake. A
-   * worker is not held longer than the read timeout.
-   */
-  private static final ExecutorService READERS =
+  private static final ExecutorService CALLS =
     Executors.newCachedThreadPool(runnable -> {
-      Thread thread = new Thread(runnable, "baba-body-reader");
+      Thread thread = new Thread(runnable, "baba-call");
       thread.setDaemon(true);
       return thread;
     });
 
-  private record Answer(int status, String contentType, String body) {}
+  private record Answer(int status, String body) {}
 
   private final String baseUrl;
   private final BabaTokenSupplier tokens;
-  private final long timeoutNanos;
+  private final Duration timeout;
   private final RestClient restClient;
 
   public RestClientBabaClient(String baseUrl, BabaTokenSupplier tokens) {
-    this(baseUrl, tokens, Duration.ofSeconds(3));
+    this(baseUrl, tokens, Duration.ofSeconds(12));
   }
 
   public RestClientBabaClient(
@@ -82,12 +87,12 @@ public class RestClientBabaClient implements BabaClient {
     this.baseUrl = baseUrl.replaceAll("/+$", "");
     requireHttpUrl(this.baseUrl);
     this.tokens = tokens;
-    this.timeoutNanos =
-      TimeUnit.MILLISECONDS.toNanos(Math.max(1, timeout.toMillis()));
+    this.timeout = timeout;
     JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-      HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
+      HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build()
     );
-    factory.setReadTimeout(Duration.ofNanos(timeoutNanos));
+    // not the bound of a call, which is the wait of the caller: this ends the worker that the caller has given up
+    factory.setReadTimeout(timeout.plus(BACKSTOP));
     this.restClient = RestClient.builder().requestFactory(factory).build();
   }
 
@@ -114,12 +119,7 @@ public class RestClientBabaClient implements BabaClient {
     return ask(
       "/roleAssignments",
       user,
-      answer ->
-        BabaJson.roleAssignments(
-          answer.status(),
-          answer.contentType(),
-          answer.body()
-        )
+      answer -> BabaJson.roleAssignments(answer.status(), answer.body())
     );
   }
 
@@ -128,8 +128,7 @@ public class RestClientBabaClient implements BabaClient {
     return ask(
       "/authenticatedUser",
       user,
-      answer ->
-        BabaJson.user(answer.status(), answer.contentType(), answer.body())
+      answer -> BabaJson.user(answer.status(), answer.body())
     );
   }
 
@@ -137,6 +136,40 @@ public class RestClientBabaClient implements BabaClient {
     String path,
     AuthenticatedUser user,
     Function<Answer, T> parse
+  ) {
+    AtomicBoolean givenUp = new AtomicBoolean();
+    Future<T> call = CALLS.submit(() -> call(path, user, parse, givenUp));
+    try {
+      return call.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (TimeoutException e) {
+      givenUp.set(true);
+      call.cancel(true);
+      throw new BabaException(Kind.TIMEOUT, "Baba did not answer in time");
+    } catch (InterruptedException e) {
+      givenUp.set(true);
+      call.cancel(true);
+      Thread.currentThread().interrupt();
+      throw new BabaException(
+        Kind.UNREACHABLE,
+        "interrupted while waiting for Baba",
+        e
+      );
+    } catch (ExecutionException e) {
+      if (e.getCause() instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (e.getCause() instanceof Error error) {
+        throw error;
+      }
+      throw new IllegalStateException("the call to Baba failed", e.getCause());
+    }
+  }
+
+  private <T> T call(
+    String path,
+    AuthenticatedUser user,
+    Function<Answer, T> parse,
+    AtomicBoolean givenUp
   ) {
     String token;
     try {
@@ -151,6 +184,10 @@ public class RestClientBabaClient implements BabaClient {
     }
     if (token == null) {
       throw new BabaException(Kind.UNAUTHORIZED, "there is no token for Baba");
+    }
+    if (givenUp.get() || Thread.currentThread().isInterrupted()) {
+      // the caller has been told, and a supplier may have swallowed the interrupt: send nothing
+      throw new BabaException(Kind.UNREACHABLE, "the caller has given up");
     }
     Answer answer = send(path, token, BabaJson.requestBody(user));
     int status = answer.status();
@@ -209,38 +246,20 @@ public class RestClientBabaClient implements BabaClient {
   }
 
   private Answer exchange(String path, String token, String body) {
-    long started = System.nanoTime();
     return restClient
       .post()
       .uri(URI.create(baseUrl + path))
       .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
       .contentType(MediaType.APPLICATION_JSON)
-      .accept(
-        MediaType.APPLICATION_JSON,
-        MediaType.parseMediaType("application/x-ndjson")
-      )
+      .accept(MediaType.APPLICATION_JSON)
       .body(body.getBytes(StandardCharsets.UTF_8))
       .exchange((request, response) -> {
         int status = response.getStatusCode().value();
         if (status < 200 || status >= 300) {
           response.getBody().close();
-          return new Answer(status, "", "");
+          return new Answer(status, "");
         }
-        byte[] bytes;
-        try {
-          bytes = read(response.getBody());
-        } catch (IOException e) {
-          // Spring closes the body at the deadline and does not report an HttpTimeoutException, so a read that
-          // fails at or after the deadline is the timeout
-          if (System.nanoTime() - started >= timeoutNanos) {
-            throw new BabaException(
-              Kind.TIMEOUT,
-              "Baba did not answer in time",
-              e
-            );
-          }
-          throw e;
-        }
+        byte[] bytes = response.getBody().readNBytes(MAX_BODY_BYTES + 1);
         if (bytes.length > MAX_BODY_BYTES) {
           response.getBody().close();
           throw new BabaException(
@@ -248,65 +267,24 @@ public class RestClientBabaClient implements BabaClient {
             "Baba's answer is too long"
           );
         }
-        MediaType type;
-        try {
-          type = response.getHeaders().getContentType();
-        } catch (IllegalArgumentException e) {
-          throw new BabaException(
-            Kind.BAD_RESPONSE,
-            "Baba's answer has a content type that is not valid"
-          );
-        }
-        return new Answer(
-          status,
-          type == null ? "" : type.toString(),
-          new String(bytes, StandardCharsets.UTF_8)
-        );
+        return new Answer(status, new String(bytes, StandardCharsets.UTF_8));
       });
   }
 
   /**
-   * Reads on a worker and waits for it, so that an interrupt of the caller ends the wait on every Java version. The
-   * interrupt flag is set again and the body is closed, which ends the worker's read.
+   * Any failure of the exchange. A connect that is too slow is {@link Kind#UNREACHABLE}, so that it is tried again; a
+   * timeout of the request may be the cause of the cause.
    */
-  private static byte[] read(InputStream body) throws IOException {
-    Future<byte[]> read = READERS.submit(() ->
-      body.readNBytes(MAX_BODY_BYTES + 1)
-    );
-    try {
-      return read.get();
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      read.cancel(true);
-      try {
-        body.close();
-      } catch (IOException closing) {
-        // the interrupt is what is reported
+  static BabaException unreachable(RestClientException e) {
+    for (Throwable t = e; t != null; t = t.getCause()) {
+      if (t instanceof HttpConnectTimeoutException) {
+        return new BabaException(
+          Kind.UNREACHABLE,
+          "Baba could not be reached in time",
+          e
+        );
       }
-      throw new BabaException(
-        Kind.UNREACHABLE,
-        "interrupted while waiting for Baba",
-        e
-      );
-    } catch (ExecutionException e) {
-      if (e.getCause() instanceof IOException io) {
-        throw io;
-      }
-      if (e.getCause() instanceof RuntimeException runtime) {
-        throw runtime;
-      }
-      if (e.getCause() instanceof Error error) {
-        throw error;
-      }
-      throw new IllegalStateException(
-        "the body could not be read",
-        e.getCause()
-      );
     }
-  }
-
-  /** Any failure of the exchange other than a body timeout: a timeout may be the cause of the cause. */
-  private static BabaException unreachable(RestClientException e) {
     for (Throwable t = e; t != null; t = t.getCause()) {
       if (
         t instanceof HttpTimeoutException || t instanceof SocketTimeoutException

@@ -9,8 +9,10 @@ public interface BabaTokenSupplier {
   /**
    * The token to use now.
    *
-   * Must return or throw in a bounded time: the timeout of the client does not cover it, and every caller that asks about
-   * the same user waits for the call that is in it.
+   * Called on a worker thread of the client, not on the thread of the caller, so it must not depend on that thread (a
+   * security context or a request-bound client manager, say). The timeout of the client covers it: the caller is
+   * released when the time is up, but the worker is held until this returns, so it should return or throw in a bounded
+   * time.
    *
    * @throws BabaException of kind {@code UNAUTHORIZED} when there is no token; the message must not carry credentials
    */

@@ -3,7 +3,6 @@ package org.entur.ror.permission;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -17,7 +16,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The JSON of the Baba API: the body of a request, and a strict reading of the answers. A role assignment with a field
+ * The JSON of the Baba API: the body of a request, and a strict reading of the answers (a JSON array of role assignments, a JSON object or a list of one for a user). A role assignment with a field
  * that is not known (r, o, z, e) may carry a limit that {@link RoleAssignment} does not model, so it grants nothing: it
  * is left out, and a warning names the fields. A field that is given twice, and anything after the answer, make the
  * answer not valid. Messages never carry the body.
@@ -49,13 +48,20 @@ public final class BabaJson {
     }
   }
 
-  public static List<RoleAssignment> roleAssignments(
-    int status,
-    String contentType,
-    String body
-  ) {
+  /** The answer to a role assignments question: a JSON array. A 204 says there are none. */
+  public static List<RoleAssignment> roleAssignments(int status, String body) {
+    if (body.isBlank()) {
+      if (status == 204) {
+        return List.of();
+      }
+      throw bad("Baba's answer has no body");
+    }
+    JsonNode answer = parse(body);
+    if (!answer.isArray()) {
+      throw bad("Baba's answer is not a list of role assignments");
+    }
     List<RoleAssignment> result = new ArrayList<>();
-    for (JsonNode value : values(status, contentType, body)) {
+    for (JsonNode value : answer) {
       if (!value.isObject()) {
         throw bad(
           "Baba's answer holds something that is not a role assignment"
@@ -87,55 +93,34 @@ public final class BabaJson {
     return result;
   }
 
-  public static BabaUser user(int status, String contentType, String body) {
-    List<JsonNode> values = values(status, contentType, body);
-    if (values.size() != 1) {
-      throw bad("Baba did not answer with exactly one user");
+  /** The answer to a user question: one JSON object, or a list of one, as the WebClient adapter reads it. */
+  public static BabaUser user(int status, String body) {
+    if (body.isBlank()) {
+      throw bad("Baba's answer has no body");
     }
-    if (!values.get(0).isObject()) {
+    JsonNode answer = parse(body);
+    if (answer.isArray()) {
+      if (answer.size() != 1) {
+        throw bad("Baba did not answer with exactly one user");
+      }
+      answer = answer.get(0);
+    }
+    if (!answer.isObject()) {
       throw bad("Baba's answer is not a user");
     }
     try {
-      return MAPPER.treeToValue(values.get(0), BabaUser.class);
+      return MAPPER.treeToValue(answer, BabaUser.class);
     } catch (JacksonException e) {
       throw bad("Baba's answer is not a user");
     }
   }
 
-  /** A JSON array, or one value on each line. */
-  private static List<JsonNode> values(
-    int status,
-    String contentType,
-    String body
-  ) {
-    if (body.isBlank()) {
-      // A stream of objects with none in it is empty, and a 204 says there is nothing;
-      // any other answer with no body is not an answer.
-      if (status == 204 || isNdjson(contentType)) {
-        return List.of();
-      }
-      throw bad("Baba's answer has no body");
-    }
+  private static JsonNode parse(String body) {
     try {
-      if (body.stripLeading().startsWith("[")) {
-        List<JsonNode> values = new ArrayList<>();
-        MAPPER.readTree(body).forEach(values::add);
-        return values;
-      }
-      return MAPPER
-        .readerFor(JsonNode.class)
-        .<JsonNode>readValues(body)
-        .readAll();
+      return MAPPER.readTree(body);
     } catch (JacksonException e) {
       throw bad("Baba's answer is not JSON");
     }
-  }
-
-  private static boolean isNdjson(String contentType) {
-    return (
-      contentType != null &&
-      contentType.toLowerCase(Locale.ROOT).contains("ndjson")
-    );
   }
 
   /** The names come from Baba: few, short, and of characters that cannot break a log line. */

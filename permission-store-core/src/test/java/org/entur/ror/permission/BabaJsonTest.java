@@ -21,7 +21,6 @@ class BabaJsonTest {
   void anArrayOfRoleAssignments() {
     List<RoleAssignment> roles = BabaJson.roleAssignments(
       200,
-      "application/json",
       """
       [{"r":"viewer","o":"RB","e":{"StopPlace":["!tramStop"]}},{"r":"editor","o":"RB","z":"01"}]
       """
@@ -34,23 +33,9 @@ class BabaJsonTest {
   }
 
   @Test
-  void oneObjectOnEachLine() {
-    List<RoleAssignment> roles = BabaJson.roleAssignments(
-      200,
-      "application/x-ndjson",
-      "{\"r\":\"viewer\",\"o\":\"RB\"}\n{\"r\":\"editor\",\"o\":\"RB\"}\n"
-    );
-    assertEquals(
-      List.of("viewer", "editor"),
-      roles.stream().map(r -> r.r).toList()
-    );
-  }
-
-  @Test
   void aFieldThatIsNotKnownGrantsNothing() {
     List<RoleAssignment> roles = BabaJson.roleAssignments(
       200,
-      "application/json",
       "[{\"r\":\"viewer\",\"o\":\"RB\",\"validUntil\":\"2027-01-01\"},{\"r\":\"editor\",\"o\":\"RB\"}]"
     );
     assertEquals(List.of("editor"), roles.stream().map(r -> r.r).toList());
@@ -65,7 +50,6 @@ class BabaJsonTest {
     try {
       BabaJson.roleAssignments(
         200,
-        "application/json",
         "[{\"r\":\"secretrole\",\"o\":\"secretorg\",\"validUntil\":\"secretdate\"}]"
       );
     } finally {
@@ -91,7 +75,6 @@ class BabaJsonTest {
     try {
       BabaJson.roleAssignments(
         200,
-        "application/json",
         "[{\"r\":\"viewer\",\"bad\\nname \\u001b[31m\":1,\"" +
         longName +
         "\":1,\"f3\":1,\"f4\":1,\"f5\":1,\"f6\":1,\"f7\":1}]"
@@ -118,31 +101,36 @@ class BabaJsonTest {
 
   @Test
   void emptyAnswers() {
-    assertEquals(
-      List.of(),
-      BabaJson.roleAssignments(200, "application/json", "[]")
-    );
-    assertEquals(List.of(), BabaJson.roleAssignments(204, "", ""));
-    assertEquals(
-      List.of(),
-      BabaJson.roleAssignments(200, "application/x-ndjson", "")
-    );
+    assertEquals(List.of(), BabaJson.roleAssignments(200, "[]"));
+    assertEquals(List.of(), BabaJson.roleAssignments(204, ""));
   }
 
   @Test
-  void aMissingContentTypeIsNotNdjson() {
+  void aStreamOfObjectsIsNotAListOfRoleAssignments() {
+    for (String body : List.of(
+      "{\"r\":\"viewer\"}",
+      "{\"r\":\"viewer\"}\n{\"r\":\"editor\"}\n"
+    )) {
+      assertEquals(
+        BabaException.Kind.BAD_RESPONSE,
+        kindOf(() -> BabaJson.roleAssignments(200, body)),
+        body
+      );
+    }
+  }
+
+  @Test
+  void aUserIsOneObjectOrAListOfOne() {
+    assertEquals("u", BabaJson.user(200, "{\"username\":\"u\"}").username);
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.roleAssignments(200, null, ""))
+      kindOf(() ->
+        BabaJson.user(200, "{\"username\":\"u\"}\n{\"username\":\"v\"}\n")
+      )
     );
-    assertEquals(List.of(), BabaJson.roleAssignments(204, null, ""));
-  }
-
-  @Test
-  void theContentTypeIsReadWithoutRegardToCase() {
     assertEquals(
-      List.of(),
-      BabaJson.roleAssignments(200, "APPLICATION/X-NDJSON", "")
+      BabaException.Kind.BAD_RESPONSE,
+      kindOf(() -> BabaJson.user(204, ""))
     );
   }
 
@@ -150,7 +138,7 @@ class BabaJsonTest {
   void noBodyIsNotAnAnswer() {
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.roleAssignments(200, "application/json", "  "))
+      kindOf(() -> BabaJson.roleAssignments(200, "  "))
     );
   }
 
@@ -173,7 +161,7 @@ class BabaJsonTest {
     )) {
       assertEquals(
         BabaException.Kind.BAD_RESPONSE,
-        kindOf(() -> BabaJson.roleAssignments(200, "application/json", body)),
+        kindOf(() -> BabaJson.roleAssignments(200, body)),
         body
       );
     }
@@ -186,7 +174,6 @@ class BabaJsonTest {
       () ->
         BabaJson.roleAssignments(
           200,
-          "application/json",
           "[{\"r\":\"viewer\",\"o\":\"secretorg\",\"e\":[]}]"
         )
     );
@@ -200,7 +187,7 @@ class BabaJsonTest {
     }
     BabaException notJson = assertThrows(
       BabaException.class,
-      () -> BabaJson.roleAssignments(200, "application/json", "[secretbody")
+      () -> BabaJson.roleAssignments(200, "[secretbody")
     );
     assertFalse(String.valueOf(notJson.getMessage()).contains("secret"));
     for (
@@ -222,7 +209,7 @@ class BabaJsonTest {
     for (String body : bodies) {
       BabaException e = assertThrows(
         BabaException.class,
-        () -> BabaJson.roleAssignments(200, "application/json", body)
+        () -> BabaJson.roleAssignments(200, body)
       );
       assertEquals(BabaException.Kind.BAD_RESPONSE, e.kind());
       assertNull(e.getCause());
@@ -247,7 +234,6 @@ class BabaJsonTest {
   void exactlyOneUser() {
     BabaUser user = BabaJson.user(
       200,
-      "application/json",
       "[{\"username\":\"kari\",\"isClient\":false,\"contactDetails\":{\"firstName\":\"Kari\",\"lastName\":\"Nordmann\",\"email\":\"k@example.org\"},\"other\":1}]"
     );
     assertEquals("kari", user.username);
@@ -259,7 +245,7 @@ class BabaJsonTest {
     for (String body : List.of("[null]", "[1]", "[\"kari\"]", "[[]]")) {
       assertEquals(
         BabaException.Kind.BAD_RESPONSE,
-        kindOf(() -> BabaJson.user(200, "application/json", body)),
+        kindOf(() -> BabaJson.user(200, body)),
         body
       );
     }
@@ -270,11 +256,7 @@ class BabaJsonTest {
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
       kindOf(() ->
-        BabaJson.user(
-          200,
-          "application/json",
-          "[{\"username\":\"a\",\"username\":\"b\"}]"
-        )
+        BabaJson.user(200, "[{\"username\":\"a\",\"username\":\"b\"}]")
       )
     );
   }
@@ -283,16 +265,12 @@ class BabaJsonTest {
   void noUserOrManyUsersIsNotAnAnswer() {
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.user(200, "application/json", "[]"))
+      kindOf(() -> BabaJson.user(200, "[]"))
     );
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
       kindOf(() ->
-        BabaJson.user(
-          200,
-          "application/json",
-          "[{\"username\":\"a\"},{\"username\":\"b\"}]"
-        )
+        BabaJson.user(200, "[{\"username\":\"a\"},{\"username\":\"b\"}]")
       )
     );
   }

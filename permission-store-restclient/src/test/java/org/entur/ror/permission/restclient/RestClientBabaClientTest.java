@@ -102,11 +102,17 @@ class RestClientBabaClientTest {
   }
 
   @Test
-  void anAnswerWithOneObjectOnEachLine() {
+  void anAnswerWithOneObjectOnEachLineIsABadResponse() {
     baba.then(
       reply(200, "application/x-ndjson", "{\"r\":\"a\"}\n{\"r\":\"b\"}\n")
     );
-    assertEquals(2, client().roleAssignments(USER).size());
+
+    assertEquals(Kind.BAD_RESPONSE, failure(client()).kind());
+    assertEquals(
+      "application/json",
+      baba.seen.get(0).accept(),
+      "only JSON is asked for"
+    );
   }
 
   @Test
@@ -410,12 +416,94 @@ class RestClientBabaClientTest {
   }
 
   @Test
-  void aContentTypeThatIsNotValidIsABadResponse() {
+  void theContentTypeOfAnAnswerIsNotRead() {
     baba.then(reply(200, "garbage", ROLES));
 
-    BabaException e = failure(client());
+    assertEquals(1, client().roleAssignments(USER).size());
+  }
 
-    assertEquals(Kind.BAD_RESPONSE, e.kind());
+  @Test
+  void aTokenThatTakesTooLongIsATimeoutAndNothingIsSent() {
+    BabaTokenSupplier hanging = new BabaTokenSupplier() {
+      @Override
+      public String token() {
+        try {
+          Thread.sleep(10_000);
+        } catch (InterruptedException e) {
+          // a supplier that swallows the interrupt and still returns a token
+        }
+        return "late";
+      }
+
+      @Override
+      public void invalidate(String refused) {}
+    };
+    RestClientBabaClient client = new RestClientBabaClient(
+      baba.baseUrl(),
+      hanging,
+      Duration.ofMillis(500)
+    );
+
+    BabaException e = failureWithin(1_500, client);
+
+    assertEquals(Kind.TIMEOUT, e.kind());
+    assertNothingIsSentLater();
+  }
+
+  /** A worker that was given up may still get its token later: it must not send. */
+  private void assertNothingIsSentLater() {
+    try {
+      Thread.sleep(700);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    assertTrue(baba.seen.isEmpty());
+  }
+
+  @Test
+  void aConnectThatIsTooSlowIsUnreachableAndSoTriedAgain() {
+    BabaException e = RestClientBabaClient.unreachable(
+      new org.springframework.web.client.ResourceAccessException(
+        "I/O error",
+        new java.net.http.HttpConnectTimeoutException("connect timed out")
+      )
+    );
+
+    assertEquals(Kind.UNREACHABLE, e.kind());
+  }
+
+  @Test
+  void aCallerInterruptedWhileTheTokenIsFetchedKeepsTheFlag() throws Exception {
+    Thread caller = Thread.currentThread();
+    BabaTokenSupplier hanging = new BabaTokenSupplier() {
+      @Override
+      public String token() {
+        caller.interrupt();
+        try {
+          Thread.sleep(10_000);
+        } catch (InterruptedException e) {
+          // a supplier that swallows the interrupt and still returns a token
+        }
+        return "late";
+      }
+
+      @Override
+      public void invalidate(String refused) {}
+    };
+    RestClientBabaClient client = new RestClientBabaClient(
+      baba.baseUrl(),
+      hanging,
+      Duration.ofSeconds(20)
+    );
+
+    long start = System.nanoTime();
+    BabaException e = failure(client);
+    boolean flag = Thread.currentThread().isInterrupted();
+    Thread.interrupted();
+
+    assertTrue(flag, "the interrupt flag is lost, kind " + e.kind());
+    assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() < 5_000);
+    assertNothingIsSentLater();
   }
 
   @Test
