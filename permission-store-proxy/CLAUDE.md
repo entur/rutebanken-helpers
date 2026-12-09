@@ -154,7 +154,7 @@ The codebase includes several `TODO Permission Store migration` comments indicat
 
 `WebClientBabaClientTest` runs the core's `BabaClientContract` on the WebClient adapter and adds its own cases: the codec limit, the request, the logging, the construction and the mapping of the exceptions of the pipeline. `WebClientBabaClientNettyTest` runs the same on Reactor Netty.
 
-`RemoteBabaRoleAssignmentExtractorTest` and `RemoteBabaUserInfoExtractorTest` test the `Remote*` extractors through a real WebClient against `StubBaba` (core test-jar): the burst, the repeats, the failure cache, the timeout, the 401 with a new token, the log lines after a 4xx, and for the user the security context and the errors. `RemoteBabaTestSupport` holds their shared helpers. `AuthenticatedUser` is tested in `permission-store-core`.
+`RemoteBabaRoleAssignmentExtractorTest` and `RemoteBabaUserInfoExtractorTest` test the `Remote*` extractors through a real WebClient against `StubBaba` (core test-jar): the burst, the failure cache, that the timeout reaches the adapter, the relative uri, the log lines after a 4xx, and for the user the security context and the errors. The repeats and the 401 with a new token are tested in the contract and in the core's decorator tests. `RemoteBabaTestSupport` holds their shared helpers. `AuthenticatedUser` is tested in `permission-store-core`.
 
 ## License
 
