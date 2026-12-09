@@ -5,7 +5,7 @@ The Baba types and the extension point, with no HTTP client: no webflux, Reactor
 - `AuthenticatedUser`, `BabaUser`, `BabaContactDetails`: what Baba is asked about and what it answers.
 - `BabaRoleAssignmentExtractor`: a `RoleAssignmentExtractor` for a `JwtAuthenticationToken`; subclasses supply the lookup.
 
-`permission-store-proxy` (WebClient) keeps its own `RemoteBaba*` extractors.
+`permission-store-restclient` is a `BabaClient` on Spring's `RestClient`. `permission-store-proxy` (WebClient) keeps its own `RemoteBaba*` extractors.
 
 ## Transport and caching
 

@@ -2,7 +2,7 @@
 
 A Java library that provides OAuth2-based authentication and authorization integration with the Entur organization repository (Baba).
 
-The Baba types (`AuthenticatedUser`, `BabaUser`, `BabaContactDetails`) and `BabaRoleAssignmentExtractor` live in `permission-store-core`; this module is the `WebClient` adapter and depends on it.
+The Baba types (`AuthenticatedUser`, `BabaUser`, `BabaContactDetails`) and `BabaRoleAssignmentExtractor` live in `permission-store-core`; this module is the `WebClient` adapter and depends on it. For a service without webflux use `permission-store-restclient`.
 
 ## Overview
 
