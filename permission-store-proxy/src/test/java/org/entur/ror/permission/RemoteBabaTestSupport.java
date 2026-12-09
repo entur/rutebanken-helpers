@@ -72,6 +72,16 @@ final class RemoteBabaTestSupport {
         .build();
     }
 
+    /** As {@link #webClient()}, with the stub Baba as the base URL, so that a relative uri resolves against it. */
+    WebClient webClientWithBaseUrl() {
+      return WebClient
+        .builder()
+        .baseUrl(stub.baseUrl())
+        .clientConnector(new JdkClientHttpConnector())
+        .filter(tokenFilter())
+        .build();
+    }
+
     List<String> authorizations() {
       return stub.seen.stream().map(StubBaba.Seen::authorization).toList();
     }

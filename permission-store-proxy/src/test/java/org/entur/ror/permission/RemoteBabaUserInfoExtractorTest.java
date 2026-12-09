@@ -324,4 +324,26 @@ class RemoteBabaUserInfoExtractorTest {
       }
     }
   }
+
+  @Test
+  void aRelativeUriResolvesAgainstTheBaseUrlOfTheWebClient()
+    throws IOException {
+    try (Harness harness = new Harness()) {
+      harness.stub.then(reply(200, JSON, KARI));
+      RemoteBabaUserInfoExtractor extractor = new RemoteBabaUserInfoExtractor(
+        harness.webClientWithBaseUrl(),
+        "/users",
+        PATIENT
+      );
+
+      assertEquals(
+        "kari",
+        asCurrent(token(SUBJECT), extractor::getPreferredUsername)
+      );
+      assertEquals(
+        List.of("/users/authenticatedUser"),
+        harness.stub.seen.stream().map(StubBaba.Seen::path).toList()
+      );
+    }
+  }
 }

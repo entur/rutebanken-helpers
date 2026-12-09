@@ -212,4 +212,40 @@ class RemoteBabaRoleAssignmentExtractorTest {
       }
     }
   }
+
+  @Test
+  void aRelativeUriResolvesAgainstTheBaseUrlOfTheWebClient()
+    throws IOException {
+    try (Harness harness = new Harness()) {
+      harness.stub.then(reply(200, JSON, ROLES)).then(reply(200, JSON, ROLES));
+
+      assertEquals(
+        List.of("viewer"),
+        roleNames(
+          new RemoteBabaRoleAssignmentExtractor(
+            harness.webClientWithBaseUrl(),
+            "/users",
+            PATIENT
+          )
+            .getRoleAssignmentsForUser(token(SUBJECT))
+        )
+      );
+      assertEquals(
+        List.of("viewer"),
+        roleNames(
+          new RemoteBabaRoleAssignmentExtractor(
+            harness.webClientWithBaseUrl(),
+            "",
+            PATIENT
+          )
+            .getRoleAssignmentsForUser(token("subject-2"))
+        )
+      );
+
+      assertEquals(
+        List.of("/users/roleAssignments", "/roleAssignments"),
+        harness.stub.seen.stream().map(StubBaba.Seen::path).toList()
+      );
+    }
+  }
 }

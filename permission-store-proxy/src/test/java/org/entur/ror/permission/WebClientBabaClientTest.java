@@ -335,16 +335,50 @@ class WebClientBabaClientTest extends BabaClientContract {
       "http://bad host/users",
       "/users",
       "ftp://example.org/",
-      ""
+      "",
+      "http://example.org///"
     )) {
-      assertThrows(
-        IllegalArgumentException.class,
-        () -> new WebClientBabaClient(webClient, url),
-        url
-      );
+      assertDoesNotThrow(() -> new WebClientBabaClient(webClient, url), url);
     }
-    assertDoesNotThrow(() ->
-      new WebClientBabaClient(webClient, "http://example.org///")
+  }
+
+  /**
+   * A relative uri is resolved against the base URL of the WebClient: the path of the request is the uri with the path of
+   * the call appended.
+   */
+  @Test
+  void aRelativeUriResolvesAgainstTheBaseUrlOfTheWebClient() {
+    WebClient relative = WebClient
+      .builder()
+      .baseUrl(baba.baseUrl())
+      .clientConnector(connector())
+      .build();
+    baba
+      .then(reply(200, "application/json", ROLES))
+      .then(reply(200, "application/json", ROLES))
+      .then(reply(200, "application/json", "[{\"username\":\"kari\"}]"))
+      .then(reply(200, "application/json", ROLES))
+      .then(reply(200, "application/json", ROLES));
+
+    new WebClientBabaClient(relative, "/users", Duration.ofSeconds(3))
+      .roleAssignments(USER);
+    new WebClientBabaClient(relative, "/users/", Duration.ofSeconds(3))
+      .roleAssignments(USER);
+    new WebClientBabaClient(relative, "", Duration.ofSeconds(3)).user(USER);
+    new WebClientBabaClient(relative, "users", Duration.ofSeconds(3))
+      .roleAssignments(USER);
+    new WebClientBabaClient(relative, "/", Duration.ofSeconds(3))
+      .roleAssignments(USER);
+
+    assertEquals(
+      List.of(
+        "/users/roleAssignments",
+        "/users/roleAssignments",
+        "/authenticatedUser",
+        "/users/roleAssignments",
+        "/roleAssignments"
+      ),
+      baba.seen.stream().map(StubBaba.Seen::path).toList()
     );
   }
 }

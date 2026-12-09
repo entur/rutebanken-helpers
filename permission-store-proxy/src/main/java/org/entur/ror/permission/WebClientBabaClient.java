@@ -3,7 +3,6 @@ package org.entur.ror.permission;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
-import java.net.URI;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +31,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * A {@link BabaClient} on Spring's {@code WebClient}: {@code POST <uri>/roleAssignments} and
- * {@code POST <uri>/authenticatedUser} with the claims of the user. The WebClient supplies the connector and the
+ * {@code POST <uri>/authenticatedUser} with the claims of the user. A relative {@code uri} (such as {@code /users}) is
+ * resolved against the base URL of the WebClient. The WebClient supplies the connector and the
  * authorization: an OAuth2 exchange filter adds the token of this service, and drops it when Baba answers 401, so that a
  * repeated call gets a new one.
  * <p>
@@ -79,7 +79,6 @@ public class WebClientBabaClient implements BabaClient {
     }
     this.webClient = webClient;
     this.baseUrl = withoutTrailingSlashes(uri);
-    requireHttpUrl(this.baseUrl);
     this.timeout = timeout;
   }
 
@@ -89,24 +88,6 @@ public class WebClientBabaClient implements BabaClient {
       end--;
     }
     return url.substring(0, end);
-  }
-
-  private static void requireHttpUrl(String url) {
-    URI uri;
-    try {
-      uri = URI.create(url);
-    } catch (IllegalArgumentException e) {
-      throw new IllegalArgumentException("the base URL is not a URL", e);
-    }
-    String scheme = uri.getScheme();
-    if (
-      uri.getHost() == null ||
-      !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
-    ) {
-      throw new IllegalArgumentException(
-        "the base URL is an http or https URL with a host"
-      );
-    }
   }
 
   @Override
@@ -144,7 +125,7 @@ public class WebClientBabaClient implements BabaClient {
       .getBytes(StandardCharsets.UTF_8);
     Mono<T> call = webClient
       .post()
-      .uri(URI.create(baseUrl + path))
+      .uri(baseUrl, builder -> builder.path(path).build())
       .contentType(MediaType.APPLICATION_JSON)
       .accept(MediaType.APPLICATION_JSON)
       .bodyValue(body)
