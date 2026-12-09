@@ -2,6 +2,8 @@
 
 A Java library that provides OAuth2-based authentication and authorization integration with the Entur organization repository (Baba).
 
+The Baba types (`AuthenticatedUser`, `BabaUser`, `BabaContactDetails`) and `BabaRoleAssignmentExtractor` live in `permission-store-core`; this module is the `WebClient` adapter and depends on it.
+
 ## Overview
 
 This module acts as a proxy layer between Spring Security OAuth2 authentication and the Entur Baba user/organization management system. It extracts authenticated user information from JWT tokens and retrieves detailed role assignments and user information from the Baba API.
