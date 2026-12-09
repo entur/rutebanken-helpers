@@ -1,6 +1,7 @@
 package org.entur.oauth2;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -22,11 +23,16 @@ import org.entur.oauth2.multiissuer.MultiIssuerAuthenticationManagerResolverBuil
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Validates tokens through the filter that a request passes, against two issuers that serve their
  * discovery document and keys from this machine: the answer is 200 for a valid token and 401 for any other.
+ * The same tokens are given to {@code authenticate(String)}, which is for a caller with no request: a valid token is
+ * authenticated, any other is refused with the exception that the filter answers 401 for.
  */
 class MultiIssuerTokenValidationTest {
 
@@ -236,5 +242,69 @@ class MultiIssuerTokenValidationTest {
   @Test
   void refusesATokenWithNoAudience() throws Exception {
     assertEquals(401, statusOf(token(internalIssuer, null, key, 3600)));
+  }
+
+  @Test
+  void authenticatesATokenWithoutARequestAndReturnsItsClaims()
+    throws Exception {
+    Authentication authentication = resolver.authenticate(
+      token(internalIssuer, INTERNAL_AUDIENCE, key, 3600)
+    );
+
+    JwtAuthenticationToken jwt = (JwtAuthenticationToken) authentication;
+    assertEquals("someone", jwt.getToken().getSubject());
+    assertEquals(internalIssuer, jwt.getToken().getIssuer().toString());
+    assertEquals(true, jwt.getToken().getExpiresAt() != null);
+  }
+
+  @Test
+  void authenticatesATokenOfEachIssuerWithoutARequest() throws Exception {
+    assertEquals(
+      true,
+      resolver
+        .authenticate(token(partnerIssuer, PARTNER_AUDIENCE, key, 3600))
+        .isAuthenticated()
+    );
+  }
+
+  @Test
+  void refusesWithoutARequestWhatItRefusesWithOne() throws Exception {
+    List<String> refused = List.of(
+      token(internalIssuer, "https://nobody.test", key, 3600),
+      token(partnerIssuer, INTERNAL_AUDIENCE, key, 3600),
+      token(internalIssuer, INTERNAL_AUDIENCE, key, -3600),
+      token(internalIssuer, INTERNAL_AUDIENCE, strangerKey, 3600),
+      token(internalIssuer, null, key, 3600),
+      token("https://untrusted.test/", INTERNAL_AUDIENCE, key, 3600),
+      new PlainJWT(
+        new JWTClaimsSet.Builder()
+          .issuer(internalIssuer)
+          .claim("aud", INTERNAL_AUDIENCE)
+          .expirationTime(new Date(System.currentTimeMillis() + 3_600_000))
+          .build()
+      )
+        .serialize(),
+      "not.a.token",
+      "",
+      " "
+    );
+
+    for (String token : refused) {
+      assertThrows(
+        InvalidBearerTokenException.class,
+        () -> resolver.authenticate(token),
+        "accepted: " + token
+      );
+      // the filter gives 401 to each of them as well
+      assertEquals(401, statusOf(token), "not 401 for the request: " + token);
+    }
+  }
+
+  @Test
+  void refusesANullTokenWithoutARequest() {
+    assertThrows(
+      InvalidBearerTokenException.class,
+      () -> resolver.authenticate(null)
+    );
   }
 }

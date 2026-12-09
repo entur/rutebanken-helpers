@@ -31,6 +31,15 @@ MultiIssuerAuthenticationManagerResolver resolver =
 
 The resolver answers 401 for a token from an unknown issuer, a token that cannot be parsed and a token with no issuer.
 
+A service that has no servlet request (one that reads the token from its own protocol, on Netty for example) gives the token itself to `authenticate`:
+
+```java
+Authentication authentication = resolver.authenticate(bearerToken); // without the "Bearer " prefix
+Jwt jwt = ((JwtAuthenticationToken) authentication).getToken();    // subject, issuer, expiry, claims
+```
+
+A token that is null, cannot be parsed, has no issuer or an issuer that is not configured, or is refused by the validation of its issuer (signature, audience, expiry) throws `InvalidBearerTokenException`, the exception that the filter answers 401 for. An issuer that cannot be reached is not a refusal of the token, and throws something else, as it does for a request: `IllegalArgumentException` when the decoder of the issuer is first built (it is built again at the next call), and `AuthenticationServiceException` when a key that the decoder has not seen cannot be fetched. A caller answers 5xx for those. The servlet API is only needed by the request-based `resolve`; `authenticate` loads and runs without it.
+
 ### AudienceValidator
 Validate that JWT tokens contain the expected audience claim:
 
