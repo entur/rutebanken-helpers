@@ -1,6 +1,15 @@
 # permission-store-core
 
-Transport-free part of the Baba integration. Package `org.entur.ror.permission` is shared with `permission-store-proxy` (no `module-info`, so this is fine).
+Transport-free part of the Baba integration. Package `org.entur.ror.permission` is shared with `permission-store-proxy` (no `module-info`, so this is fine on the classpath; core and proxy as automatic modules on the module path would be a split package).
 
-- Depends on `organisation` and `oauth2-resource-server` only. Do not add webflux, Reactor, Netty, the OAuth2 client or an HTTP client here (check with `mvn dependency:list`).
+- Depends on `organisation`, `oauth2-resource-server`, Caffeine, Jackson and slf4j. Do not add webflux, Reactor, Netty, the OAuth2 client or an HTTP client here (check with `mvn dependency:list`).
 - `AuthenticatedUser` has a package-private constructor and claim constants; its test lives in this module for that reason.
+
+## Key components
+
+- `BabaClient`, `BabaException`: the transport interface and the kinds of failure. A transport does one request, bounds its own wait (the body included) and owns its token; on a 401 it drops the token and throws `UNAUTHORIZED`.
+- `RetryingBabaClient`: the retry policy. Server error, timeout and unreachable are tried again up to N calls in all; `UNAUTHORIZED` is tried once more without using up an attempt; an interrupted thread is never tried again.
+- `CachingBabaClient`: shared lookup and failure cache over Caffeine's `AsyncCache`. The Baba call is made outside the cache's lock, so a slow call holds up only callers that ask about the same user. A bug (not a `BabaException`) is not kept.
+- `BabaJson`: request body and strict reading of the answers; a duplicated field, text after the answer or a wrong type is `BAD_RESPONSE`. Logs field names only, never values.
+- `ClientBaba*Extractor`: `RoleAssignmentExtractor` and `UserInfoExtractor` over a `BabaClient`.
+- Compose as `Caching(Retrying(transport))`.

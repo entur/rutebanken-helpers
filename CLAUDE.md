@@ -70,7 +70,7 @@ storage-gcp-gcs        → storage
 - **Extension by subclassing**: `HazelCastService` is designed to be subclassed; override `updateDefaultMapConfig()`, `getAdditionalMapConfigurations()`, `getSerializerConfigs()`.
 - **JWT role claims**: Role assignments use compact field names (`r`, `o`, `z`, `e`) to keep JWT tokens small. See `organisation/RoleAssignment.java`.
 - **Blob storage**: All implementations share the `BlobStoreRepository` interface. Switch backends by swapping the implementation bean.
-- **Caching**: `permission-store-proxy` uses Caffeine (10s TTL). `hazelcast4-helper` provides distributed Hazelcast cache.
+- **Caching**: `permission-store-proxy` uses Caffeine (10s TTL); `permission-store-core` has `CachingBabaClient`. `hazelcast4-helper` provides distributed Hazelcast cache.
 
 ## Testing
 
