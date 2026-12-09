@@ -1,4 +1,4 @@
-package org.entur.ror.permission.restclient;
+package org.entur.ror.permission;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -14,9 +14,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** A Baba that answers what the test queued, one reply for each request, and remembers the requests. */
-final class StubBaba implements AutoCloseable {
+public final class StubBaba implements AutoCloseable {
 
-  record Seen(
+  public record Seen(
     String path,
     String authorization,
     String contentType,
@@ -24,7 +24,7 @@ final class StubBaba implements AutoCloseable {
     String body
   ) {}
 
-  interface Reply {
+  public interface Reply {
     void send(HttpExchange exchange) throws Exception;
   }
 
@@ -32,9 +32,9 @@ final class StubBaba implements AutoCloseable {
   private final Queue<Reply> replies = new ConcurrentLinkedQueue<>();
   private final ExecutorService executor = Executors.newCachedThreadPool();
   private final List<Throwable> failures = new CopyOnWriteArrayList<>();
-  final List<Seen> seen = new CopyOnWriteArrayList<>();
+  public final List<Seen> seen = new CopyOnWriteArrayList<>();
 
-  StubBaba() throws IOException {
+  public StubBaba() throws IOException {
     server =
       HttpServer.create(
         new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
@@ -76,7 +76,7 @@ final class StubBaba implements AutoCloseable {
     server.start();
   }
 
-  String baseUrl() {
+  public String baseUrl() {
     return (
       "http://" +
       server.getAddress().getHostString() +
@@ -85,12 +85,12 @@ final class StubBaba implements AutoCloseable {
     );
   }
 
-  StubBaba then(Reply reply) {
+  public StubBaba then(Reply reply) {
     replies.add(reply);
     return this;
   }
 
-  static Reply reply(int status, String contentType, String body) {
+  public static Reply reply(int status, String contentType, String body) {
     return exchange -> {
       byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
       exchange.getResponseHeaders().add("Content-Type", contentType);
@@ -109,11 +109,11 @@ final class StubBaba implements AutoCloseable {
   }
 
   /** The headers and a part of the body, then nothing for {@code stall} milliseconds. */
-  static Reply stalledAfterHeaders(long stall) {
+  public static Reply stalledAfterHeaders(long stall) {
     return stalledAfterHeaders(200, stall);
   }
 
-  static Reply stalledAfterHeaders(int status, long stall) {
+  public static Reply stalledAfterHeaders(int status, long stall) {
     return exchange -> {
       exchange.getResponseHeaders().add("Content-Type", "application/json");
       exchange.sendResponseHeaders(status, 1000);
@@ -126,7 +126,7 @@ final class StubBaba implements AutoCloseable {
   }
 
   /** The headers and a part of the body, then the connection is closed at once. */
-  static Reply cutOffInBody() {
+  public static Reply cutOffInBody() {
     return exchange -> {
       exchange.getResponseHeaders().add("Content-Type", "application/json");
       exchange.sendResponseHeaders(200, 1000);
@@ -138,7 +138,7 @@ final class StubBaba implements AutoCloseable {
   }
 
   /** A chunked body of {@code size} bytes. */
-  static Reply chunked(int status, long size) {
+  public static Reply chunked(int status, long size) {
     return exchange -> {
       exchange.getResponseHeaders().add("Content-Type", "application/json");
       exchange.sendResponseHeaders(status, 0);
@@ -154,7 +154,7 @@ final class StubBaba implements AutoCloseable {
   }
 
   /** Nothing at all for {@code stall} milliseconds. */
-  static Reply silent(long stall) {
+  public static Reply silent(long stall) {
     return exchange -> Thread.sleep(stall);
   }
 

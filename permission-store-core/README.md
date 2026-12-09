@@ -15,6 +15,8 @@ The Baba types and the extension point, with no HTTP client: no webflux, Reactor
 - `CachingBabaClient`: wraps any `BabaClient`. Callers that ask about one user at once share one call. An answer is kept for `ttl` and a `BabaException` for `failureTtl` (short), and is thrown again. An answer is not used after its time has run out.
 - `ClientBabaRoleAssignmentExtractor`, `ClientBabaUserInfoExtractor`: the Spring-facing extractors over a `BabaClient`. The user-info extractor names a user without contact details by the username; the proxy extractor throws in that case.
 
+The module publishes a test-jar with `BabaClientContract`, the behaviour tests that every `BabaClient` adapter extends.
+
 ```java
 BabaClient baba = new CachingBabaClient(new RetryingBabaClient(transport, 2), Duration.ofSeconds(10), Duration.ofSeconds(2), 10_000);
 RoleAssignmentExtractor extractor = new ClientBabaRoleAssignmentExtractor(baba);
