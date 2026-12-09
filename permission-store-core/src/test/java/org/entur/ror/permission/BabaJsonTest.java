@@ -121,16 +121,15 @@ class BabaJsonTest {
 
   @Test
   void aUserIsOneObjectOrAListOfOne() {
-    assertEquals("u", BabaJson.user(200, "{\"username\":\"u\"}").username);
+    assertEquals("u", BabaJson.user("{\"username\":\"u\"}").username);
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() ->
-        BabaJson.user(200, "{\"username\":\"u\"}\n{\"username\":\"v\"}\n")
+      kindOf(() -> BabaJson.user("{\"username\":\"u\"}\n{\"username\":\"v\"}\n")
       )
     );
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.user(204, ""))
+      kindOf(() -> BabaJson.user(""))
     );
   }
 
@@ -233,7 +232,6 @@ class BabaJsonTest {
   @Test
   void exactlyOneUser() {
     BabaUser user = BabaJson.user(
-      200,
       "[{\"username\":\"kari\",\"isClient\":false,\"contactDetails\":{\"firstName\":\"Kari\",\"lastName\":\"Nordmann\",\"email\":\"k@example.org\"},\"other\":1}]"
     );
     assertEquals("kari", user.username);
@@ -245,7 +243,7 @@ class BabaJsonTest {
     for (String body : List.of("[null]", "[1]", "[\"kari\"]", "[[]]")) {
       assertEquals(
         BabaException.Kind.BAD_RESPONSE,
-        kindOf(() -> BabaJson.user(200, body)),
+        kindOf(() -> BabaJson.user(body)),
         body
       );
     }
@@ -255,9 +253,7 @@ class BabaJsonTest {
   void aUserWithTheSameFieldTwiceIsNotAnAnswer() {
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() ->
-        BabaJson.user(200, "[{\"username\":\"a\",\"username\":\"b\"}]")
-      )
+      kindOf(() -> BabaJson.user("[{\"username\":\"a\",\"username\":\"b\"}]"))
     );
   }
 
@@ -265,13 +261,11 @@ class BabaJsonTest {
   void noUserOrManyUsersIsNotAnAnswer() {
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaJson.user(200, "[]"))
+      kindOf(() -> BabaJson.user("[]"))
     );
     assertEquals(
       BabaException.Kind.BAD_RESPONSE,
-      kindOf(() ->
-        BabaJson.user(200, "[{\"username\":\"a\"},{\"username\":\"b\"}]")
-      )
+      kindOf(() -> BabaJson.user("[{\"username\":\"a\"},{\"username\":\"b\"}]"))
     );
   }
 

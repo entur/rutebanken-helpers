@@ -223,6 +223,19 @@ class RestClientBabaClientTest {
   }
 
   @Test
+  void aUserIsNotNothingEvenWhenTheAnswerIs204() {
+    baba.then(reply(204, "application/json", ""));
+    RestClientBabaClient client = client();
+
+    BabaException e = assertThrows(
+      BabaException.class,
+      () -> client.user(USER)
+    );
+
+    assertEquals(Kind.BAD_RESPONSE, e.kind());
+  }
+
+  @Test
   void aUser() {
     baba.then(
       reply(
@@ -293,7 +306,9 @@ class RestClientBabaClientTest {
           }
 
           @Override
-          public void invalidate(String refused) {}
+          public void invalidate(String refused) {
+            // a token that is not kept
+          }
         },
         Duration.ofMillis(500)
       );
@@ -436,7 +451,9 @@ class RestClientBabaClientTest {
       }
 
       @Override
-      public void invalidate(String refused) {}
+      public void invalidate(String refused) {
+        // a token that is not kept
+      }
     };
     RestClientBabaClient client = new RestClientBabaClient(
       baba.baseUrl(),
@@ -473,7 +490,7 @@ class RestClientBabaClientTest {
   }
 
   @Test
-  void aCallerInterruptedWhileTheTokenIsFetchedKeepsTheFlag() throws Exception {
+  void aCallerInterruptedWhileTheTokenIsFetchedKeepsTheFlag() {
     Thread caller = Thread.currentThread();
     BabaTokenSupplier hanging = new BabaTokenSupplier() {
       @Override
@@ -488,7 +505,9 @@ class RestClientBabaClientTest {
       }
 
       @Override
-      public void invalidate(String refused) {}
+      public void invalidate(String refused) {
+        // a token that is not kept
+      }
     };
     RestClientBabaClient client = new RestClientBabaClient(
       baba.baseUrl(),
@@ -649,7 +668,9 @@ class RestClientBabaClientTest {
         }
 
         @Override
-        public void invalidate(String refused) {}
+        public void invalidate(String refused) {
+          // a token that is not kept
+        }
       },
       Duration.ofMillis(500)
     );
@@ -671,7 +692,9 @@ class RestClientBabaClientTest {
         }
 
         @Override
-        public void invalidate(String refused) {}
+        public void invalidate(String refused) {
+          // a token that is not kept
+        }
       },
       Duration.ofMillis(500)
     );
@@ -697,7 +720,9 @@ class RestClientBabaClientTest {
         }
 
         @Override
-        public void invalidate(String refused) {}
+        public void invalidate(String refused) {
+          // a token that is not kept
+        }
       },
       Duration.ofMillis(500)
     );

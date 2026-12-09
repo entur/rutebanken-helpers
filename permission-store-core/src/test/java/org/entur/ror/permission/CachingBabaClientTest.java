@@ -444,7 +444,7 @@ class CachingBabaClientTest {
   @Test
   void aCheckedThrowableFromTheCallDoesNotLeaveTheNextCallWaiting() {
     AtomicInteger calls = new AtomicInteger();
-    CachingBabaClient client = new CachingBabaClient(
+    CachingBabaClient caching = new CachingBabaClient(
       new BabaClient() {
         @Override
         public List<RoleAssignment> roleAssignments(AuthenticatedUser user) {
@@ -468,12 +468,12 @@ class CachingBabaClientTest {
 
     assertThrows(
       java.io.IOException.class,
-      () -> client.roleAssignments(user("a"))
+      () -> caching.roleAssignments(user("a"))
     );
 
     assertTimeoutPreemptively(
       Duration.ofSeconds(2),
-      () -> assertEquals(1, client.roleAssignments(user("a")).size())
+      () -> assertEquals(1, caching.roleAssignments(user("a")).size())
     );
     assertEquals(2, calls.get());
   }

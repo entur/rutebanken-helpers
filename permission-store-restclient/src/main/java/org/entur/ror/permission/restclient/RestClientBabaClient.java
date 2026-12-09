@@ -84,7 +84,7 @@ public class RestClientBabaClient implements BabaClient {
     if (timeout.isNegative() || timeout.isZero()) {
       throw new IllegalArgumentException("a wait of some time");
     }
-    this.baseUrl = baseUrl.replaceAll("/+$", "");
+    this.baseUrl = withoutTrailingSlashes(baseUrl);
     requireHttpUrl(this.baseUrl);
     this.tokens = tokens;
     this.timeout = timeout;
@@ -94,6 +94,14 @@ public class RestClientBabaClient implements BabaClient {
     // not the bound of a call, which is the wait of the caller: this ends the worker that the caller has given up
     factory.setReadTimeout(timeout.plus(BACKSTOP));
     this.restClient = RestClient.builder().requestFactory(factory).build();
+  }
+
+  private static String withoutTrailingSlashes(String url) {
+    int end = url.length();
+    while (end > 0 && url.charAt(end - 1) == '/') {
+      end--;
+    }
+    return url.substring(0, end);
   }
 
   private static void requireHttpUrl(String url) {
@@ -128,7 +136,7 @@ public class RestClientBabaClient implements BabaClient {
     return ask(
       "/authenticatedUser",
       user,
-      answer -> BabaJson.user(answer.status(), answer.body())
+      answer -> BabaJson.user(answer.body())
     );
   }
 

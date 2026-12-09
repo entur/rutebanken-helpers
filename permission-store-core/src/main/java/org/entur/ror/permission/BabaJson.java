@@ -94,7 +94,7 @@ public final class BabaJson {
   }
 
   /** The answer to a user question: one JSON object, or a list of one, as the WebClient adapter reads it. */
-  public static BabaUser user(int status, String body) {
+  public static BabaUser user(String body) {
     if (body.isBlank()) {
       throw bad("Baba's answer has no body");
     }
