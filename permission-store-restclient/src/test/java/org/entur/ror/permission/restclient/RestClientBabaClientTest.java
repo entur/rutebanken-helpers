@@ -12,7 +12,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import org.entur.ror.permission.AuthenticatedUser;
+import org.entur.ror.permission.BabaClient;
 import org.entur.ror.permission.BabaException;
 import org.entur.ror.permission.BabaException.Kind;
 import org.entur.ror.permission.CachingBabaClient;
@@ -74,7 +76,7 @@ class RestClientBabaClientTest {
     );
   }
 
-  private BabaException failure(RestClientBabaClient client) {
+  private BabaException failure(BabaClient client) {
     return assertThrows(
       BabaException.class,
       () -> client.roleAssignments(USER)
@@ -278,7 +280,15 @@ class RestClientBabaClientTest {
     try {
       RestClientBabaClient client = new RestClientBabaClient(
         baba.baseUrl(),
-        () -> SECRET_TOKEN,
+        new BabaTokenSupplier() {
+          @Override
+          public String token() {
+            return SECRET_TOKEN;
+          }
+
+          @Override
+          public void invalidate(String refused) {}
+        },
         Duration.ofMillis(500)
       );
       baba
@@ -318,11 +328,16 @@ class RestClientBabaClientTest {
   }
 
   private void interruptedWhileWaiting(StubBaba.Reply reply) throws Exception {
+    interruptedWhileWaiting(reply, client -> client);
+  }
+
+  private void interruptedWhileWaiting(
+    StubBaba.Reply reply,
+    Function<RestClientBabaClient, BabaClient> wrap
+  ) throws Exception {
     baba.then(reply);
-    RestClientBabaClient client = new RestClientBabaClient(
-      baba.baseUrl(),
-      tokens,
-      Duration.ofSeconds(20)
+    BabaClient client = wrap.apply(
+      new RestClientBabaClient(baba.baseUrl(), tokens, Duration.ofSeconds(20))
     );
     Thread caller = Thread.currentThread();
     Thread interrupter = new Thread(() -> {
@@ -368,6 +383,59 @@ class RestClientBabaClientTest {
   @Test
   void aCallerInterruptedWhileReadingTheBodyKeepsTheFlag() throws Exception {
     interruptedWhileWaiting(StubBaba.stalledAfterHeaders(10_000));
+  }
+
+  @Test
+  void anInterruptDuringTheBodyIsNotRepeatedAndNotKept() throws Exception {
+    AtomicReference<BabaClient> composed = new AtomicReference<>();
+    interruptedWhileWaiting(
+      StubBaba.stalledAfterHeaders(10_000),
+      client -> {
+        composed.set(
+          new CachingBabaClient(
+            new RetryingBabaClient(client, 2),
+            Duration.ofSeconds(10),
+            Duration.ofSeconds(30),
+            10
+          )
+        );
+        return composed.get();
+      }
+    );
+
+    assertEquals(1, baba.seen.size());
+    baba.then(reply(200, "application/json", ROLES));
+    assertEquals(1, composed.get().roleAssignments(USER).size());
+    assertEquals(2, baba.seen.size());
+  }
+
+  @Test
+  void aContentTypeThatIsNotValidIsABadResponse() {
+    baba.then(reply(200, "garbage", ROLES));
+
+    BabaException e = failure(client());
+
+    assertEquals(Kind.BAD_RESPONSE, e.kind());
+  }
+
+  @Test
+  void aBaseUrlThatIsNotAUrlFailsWhenTheClientIsMade() {
+    for (String url : List.of(
+      "baba.example.org/services/organisations/users",
+      "http://bad host/users",
+      "/users",
+      ""
+    )) {
+      assertThrows(
+        IllegalArgumentException.class,
+        () -> new RestClientBabaClient(url, tokens),
+        url
+      );
+    }
+    assertThrows(
+      NullPointerException.class,
+      () -> new RestClientBabaClient(baba.baseUrl(), null)
+    );
   }
 
   private RestClientBabaClient clientWithLongWait() {
@@ -486,7 +554,15 @@ class RestClientBabaClientTest {
   void noTokenIsUnauthorizedAndNothingIsSent() {
     RestClientBabaClient client = new RestClientBabaClient(
       baba.baseUrl(),
-      () -> null,
+      new BabaTokenSupplier() {
+        @Override
+        public String token() {
+          return null;
+        }
+
+        @Override
+        public void invalidate(String refused) {}
+      },
       Duration.ofMillis(500)
     );
 
@@ -505,6 +581,9 @@ class RestClientBabaClientTest {
         public String token() {
           throw new IllegalStateException("secret-in-message");
         }
+
+        @Override
+        public void invalidate(String refused) {}
       },
       Duration.ofMillis(500)
     );
@@ -523,8 +602,14 @@ class RestClientBabaClientTest {
     BabaException thrown = new BabaException(Kind.UNREACHABLE, "no token yet");
     RestClientBabaClient client = new RestClientBabaClient(
       baba.baseUrl(),
-      () -> {
-        throw thrown;
+      new BabaTokenSupplier() {
+        @Override
+        public String token() {
+          throw thrown;
+        }
+
+        @Override
+        public void invalidate(String refused) {}
       },
       Duration.ofMillis(500)
     );

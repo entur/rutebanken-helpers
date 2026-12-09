@@ -1,6 +1,7 @@
 package org.entur.ror.permission.restclient;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -8,6 +9,11 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.entur.ror.permission.AuthenticatedUser;
@@ -39,6 +45,18 @@ public class RestClientBabaClient implements BabaClient {
 
   private static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
 
+  /**
+   * Reads the bodies. The JDK's body stream of Java 17 swallows an interrupt of the thread that reads, and goes on
+   * reading with the flag cleared, so the caller does not read: it waits for a worker, which an interrupt does wake. A
+   * worker is not held longer than the read timeout.
+   */
+  private static final ExecutorService READERS =
+    Executors.newCachedThreadPool(runnable -> {
+      Thread thread = new Thread(runnable, "baba-body-reader");
+      thread.setDaemon(true);
+      return thread;
+    });
+
   private record Answer(int status, String contentType, String body) {}
 
   private final String baseUrl;
@@ -55,10 +73,14 @@ public class RestClientBabaClient implements BabaClient {
     BabaTokenSupplier tokens,
     Duration timeout
   ) {
+    Objects.requireNonNull(baseUrl, "baseUrl");
+    Objects.requireNonNull(tokens, "tokens");
+    Objects.requireNonNull(timeout, "timeout");
     if (timeout.isNegative() || timeout.isZero()) {
       throw new IllegalArgumentException("a wait of some time");
     }
     this.baseUrl = baseUrl.replaceAll("/+$", "");
+    requireHttpUrl(this.baseUrl);
     this.tokens = tokens;
     this.timeoutNanos =
       TimeUnit.MILLISECONDS.toNanos(Math.max(1, timeout.toMillis()));
@@ -67,6 +89,24 @@ public class RestClientBabaClient implements BabaClient {
     );
     factory.setReadTimeout(Duration.ofNanos(timeoutNanos));
     this.restClient = RestClient.builder().requestFactory(factory).build();
+  }
+
+  private static void requireHttpUrl(String url) {
+    URI uri;
+    try {
+      uri = URI.create(url);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("the base URL is not a URL", e);
+    }
+    String scheme = uri.getScheme();
+    if (
+      uri.getHost() == null ||
+      !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+    ) {
+      throw new IllegalArgumentException(
+        "the base URL is an http or https URL with a host"
+      );
+    }
   }
 
   @Override
@@ -188,7 +228,7 @@ public class RestClientBabaClient implements BabaClient {
         }
         byte[] bytes;
         try {
-          bytes = response.getBody().readNBytes(MAX_BODY_BYTES + 1);
+          bytes = read(response.getBody());
         } catch (IOException e) {
           // Spring closes the body at the deadline and does not report an HttpTimeoutException, so a read that
           // fails at or after the deadline is the timeout
@@ -208,13 +248,61 @@ public class RestClientBabaClient implements BabaClient {
             "Baba's answer is too long"
           );
         }
-        MediaType type = response.getHeaders().getContentType();
+        MediaType type;
+        try {
+          type = response.getHeaders().getContentType();
+        } catch (IllegalArgumentException e) {
+          throw new BabaException(
+            Kind.BAD_RESPONSE,
+            "Baba's answer has a content type that is not valid"
+          );
+        }
         return new Answer(
           status,
           type == null ? "" : type.toString(),
           new String(bytes, StandardCharsets.UTF_8)
         );
       });
+  }
+
+  /**
+   * Reads on a worker and waits for it, so that an interrupt of the caller ends the wait on every Java version. The
+   * interrupt flag is set again and the body is closed, which ends the worker's read.
+   */
+  private static byte[] read(InputStream body) throws IOException {
+    Future<byte[]> read = READERS.submit(() ->
+      body.readNBytes(MAX_BODY_BYTES + 1)
+    );
+    try {
+      return read.get();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      read.cancel(true);
+      try {
+        body.close();
+      } catch (IOException closing) {
+        // the interrupt is what is reported
+      }
+      throw new BabaException(
+        Kind.UNREACHABLE,
+        "interrupted while waiting for Baba",
+        e
+      );
+    } catch (ExecutionException e) {
+      if (e.getCause() instanceof IOException io) {
+        throw io;
+      }
+      if (e.getCause() instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (e.getCause() instanceof Error error) {
+        throw error;
+      }
+      throw new IllegalStateException(
+        "the body could not be read",
+        e.getCause()
+      );
+    }
   }
 
   /** Any failure of the exchange other than a body timeout: a timeout may be the cause of the cause. */
