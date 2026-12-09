@@ -4,18 +4,33 @@ import static org.entur.ror.permission.RemoteBabaTestSupport.*;
 import static org.entur.ror.permission.StubBaba.reply;
 import static org.junit.jupiter.api.Assertions.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
+import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.entur.ror.permission.BabaException.Kind;
 import org.junit.jupiter.api.Test;
 import org.rutebanken.helper.organisation.RoleAssignment;
 import org.rutebanken.helper.organisation.RoleAssignmentExtractor;
+import org.slf4j.LoggerFactory;
 
+/**
+ * The composition of the role assignment extractor: the WebClient, the retry and the cache of {@link RemoteBabaClients}.
+ * The behaviour of each of those parts is tested in its own class.
+ */
 class RemoteBabaRoleAssignmentExtractorTest {
+
+  private static final Duration IMPATIENT = Duration.ofMillis(500);
+  private static final String BODY_MARKER = "body-marker-4f1d";
 
   private static RemoteBabaRoleAssignmentExtractor extractor(
     Harness harness,
-    java.time.Duration timeout
+    Duration timeout
   ) {
     return new RemoteBabaRoleAssignmentExtractor(
       harness.webClient(),
@@ -38,6 +53,11 @@ class RemoteBabaRoleAssignmentExtractorTest {
         roleNames(extractor.getRoleAssignmentsForUser(token(SUBJECT)))
       );
     }
+  }
+
+  @Test
+  void theDefaultBoundOfACallIsTwelveSeconds() {
+    assertEquals(Duration.ofSeconds(12), RemoteBabaClients.DEFAULT_TIMEOUT);
   }
 
   @Test
@@ -64,20 +84,6 @@ class RemoteBabaRoleAssignmentExtractorTest {
       }
 
       assertEquals(1, harness.stub.seen.size());
-    }
-  }
-
-  @Test
-  void aServerErrorThenAnAnswerIsTwoRequestsAndTheAnswer() throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(reply(503, JSON, "")).then(reply(200, JSON, ROLES));
-      RemoteBabaRoleAssignmentExtractor extractor = extractor(harness, PATIENT);
-
-      assertEquals(
-        List.of("viewer"),
-        roleNames(extractor.getRoleAssignmentsForUser(token(SUBJECT)))
-      );
-      assertEquals(2, harness.stub.seen.size());
     }
   }
 
@@ -123,30 +129,11 @@ class RemoteBabaRoleAssignmentExtractorTest {
         BabaException.class,
         () -> extractor.getRoleAssignmentsForUser(token(SUBJECT))
       );
-      long took = java.time.Duration
-        .ofNanos(System.nanoTime() - start)
-        .toMillis();
+      long took = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
       assertEquals(Kind.TIMEOUT, e.kind());
       assertTrue(took < 2_000, "took " + took + " ms");
       assertEquals(1, harness.stub.seen.size());
-    }
-  }
-
-  @Test
-  void aRefusedTokenIsReplacedAndTheRequestIsRepeated() throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(reply(401, JSON, "")).then(reply(200, JSON, ROLES));
-      RemoteBabaRoleAssignmentExtractor extractor = extractor(harness, PATIENT);
-
-      assertEquals(
-        List.of("viewer"),
-        roleNames(extractor.getRoleAssignmentsForUser(token(SUBJECT)))
-      );
-      assertEquals(
-        List.of("Bearer web-tok-1", "Bearer web-tok-2"),
-        harness.authorizations()
-      );
     }
   }
 
@@ -168,6 +155,44 @@ class RemoteBabaRoleAssignmentExtractorTest {
 
       assertEquals(List.of("viewer"), roleNames(roles));
       assertEquals("RB", roles.get(0).o);
+    }
+  }
+
+  /** The loggers of the Baba packages, Spring and Reactor at TRACE, with the events kept as text. */
+  private static final class Log implements AutoCloseable {
+
+    private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    private final Logger root = (Logger) LoggerFactory.getLogger(
+      Logger.ROOT_LOGGER_NAME
+    );
+    private final Map<Logger, Level> levels = new LinkedHashMap<>();
+
+    Log() {
+      appender.start();
+      for (String name : List.of(
+        "org.entur.ror.permission",
+        "org.springframework",
+        "reactor"
+      )) {
+        Logger logger = (Logger) LoggerFactory.getLogger(name);
+        levels.put(logger, logger.getLevel());
+        logger.setLevel(Level.TRACE);
+      }
+      root.addAppender(appender);
+    }
+
+    List<String> lines() {
+      return BabaClientContract
+        .snapshot(appender)
+        .stream()
+        .map(BabaClientContract::text)
+        .toList();
+    }
+
+    @Override
+    public void close() {
+      root.detachAppender(appender);
+      levels.forEach(Logger::setLevel);
     }
   }
 

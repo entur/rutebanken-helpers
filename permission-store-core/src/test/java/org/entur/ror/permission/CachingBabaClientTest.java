@@ -206,8 +206,7 @@ class CachingBabaClientTest {
       }
       assertTrue(started.await(5, TimeUnit.SECONDS));
       await(() -> fake.roleCalls.get() == 1);
-      await(() -> poolThreads.stream().allMatch(CachingBabaClientTest::isParked)
-      );
+      awaitWaitersParked();
       assertEquals(1, fake.roleCalls.get());
 
       fake.hold.countDown();
@@ -234,8 +233,7 @@ class CachingBabaClientTest {
       Future<List<RoleAssignment>> waiter = pool.submit(() ->
         client.roleAssignments(user("a"))
       );
-      await(() -> poolThreads.stream().allMatch(CachingBabaClientTest::isParked)
-      );
+      awaitWaitersParked();
 
       fake.hold.countDown();
       for (Future<List<RoleAssignment>> answer : List.of(leader, waiter)) {
@@ -290,8 +288,7 @@ class CachingBabaClientTest {
       Future<List<RoleAssignment>> waiter = pool.submit(() ->
         client.roleAssignments(user("a"))
       );
-      await(() -> poolThreads.stream().allMatch(CachingBabaClientTest::isParked)
-      );
+      awaitWaitersParked();
 
       leaderThread[0].interrupt();
       ExecutionException e = assertThrows(
@@ -330,8 +327,7 @@ class CachingBabaClientTest {
           return Thread.currentThread().isInterrupted();
         }
       });
-      await(() -> poolThreads.stream().allMatch(CachingBabaClientTest::isParked)
-      );
+      awaitWaitersParked();
 
       waiterThread[0].interrupt();
       assertTrue(waiter.get(5, TimeUnit.SECONDS));
@@ -366,6 +362,11 @@ class CachingBabaClientTest {
         return thread;
       }
     );
+  }
+
+  /** Waits until every thread of the pools is parked, that is, until the callers that arrived are waiting for the lookup. */
+  private void awaitWaitersParked() throws InterruptedException {
+    await(() -> poolThreads.stream().allMatch(CachingBabaClientTest::isParked));
   }
 
   private static void await(BooleanSupplier condition)

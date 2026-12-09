@@ -16,6 +16,10 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+/**
+ * The user info extractor over the composition of {@link RemoteBabaClients}, which the role assignment extractor tests
+ * cover for the retry, the cache and the bounds.
+ */
 class RemoteBabaUserInfoExtractorTest {
 
   private static final String KARI =
@@ -200,150 +204,6 @@ class RemoteBabaUserInfoExtractorTest {
         () -> asCurrent(token(SUBJECT), extractor::getPreferredUsername)
       );
       assertEquals(Kind.BAD_RESPONSE, e.kind());
-    }
-  }
-
-  @Test
-  void aServerErrorThenAnAnswerIsTwoRequestsAndTheAnswer() throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(reply(503, JSON, "")).then(reply(200, JSON, KARI));
-      RemoteBabaUserInfoExtractor extractor = extractor(harness, PATIENT);
-
-      assertEquals(
-        "kari",
-        asCurrent(token(SUBJECT), extractor::getPreferredUsername)
-      );
-      assertEquals(2, harness.stub.seen.size());
-    }
-  }
-
-  @Test
-  void twoServerErrorsAreKeptForAWhile() throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(reply(500, JSON, "")).then(reply(503, JSON, ""));
-      RemoteBabaUserInfoExtractor extractor = extractor(harness, PATIENT);
-
-      BabaException first = assertThrows(
-        BabaException.class,
-        () -> asCurrent(token(SUBJECT), extractor::getPreferredUsername)
-      );
-      assertEquals(Kind.SERVER_ERROR, first.kind());
-
-      BabaException second = assertThrows(
-        BabaException.class,
-        () -> asCurrent(token(SUBJECT), extractor::getPreferredUsername)
-      );
-      assertEquals(Kind.SERVER_ERROR, second.kind());
-      assertEquals(
-        2,
-        harness.stub.seen.size(),
-        "a call was sent within the failure time"
-      );
-    }
-  }
-
-  @Test
-  void aStalledBabaIsATimeoutWithinTheBoundAndIsNotRepeated()
-    throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(StubBaba.silent(10_000));
-      RemoteBabaUserInfoExtractor extractor = extractor(harness, IMPATIENT);
-
-      long start = System.nanoTime();
-      BabaException e = assertThrows(
-        BabaException.class,
-        () -> asCurrent(token(SUBJECT), extractor::getPreferredUsername)
-      );
-      long took = Duration.ofNanos(System.nanoTime() - start).toMillis();
-
-      assertEquals(Kind.TIMEOUT, e.kind());
-      assertTrue(took < 2_000, "took " + took + " ms");
-      assertEquals(1, harness.stub.seen.size());
-    }
-  }
-
-  @Test
-  void aRefusedTokenIsReplacedAndTheRequestIsRepeated() throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(reply(401, JSON, "")).then(reply(200, JSON, KARI));
-      RemoteBabaUserInfoExtractor extractor = extractor(harness, PATIENT);
-
-      assertEquals(
-        "kari",
-        asCurrent(token(SUBJECT), extractor::getPreferredUsername)
-      );
-      assertEquals(
-        List.of("Bearer web-tok-1", "Bearer web-tok-2"),
-        harness.authorizations()
-      );
-    }
-  }
-
-  @Test
-  void noLogLineOfAnyLevelHasTheSubjectTheTokenOrTheAnswerAfterA4xx()
-    throws IOException {
-    try (Harness harness = new Harness(); Log log = new Log()) {
-      harness.stub
-        .then(
-          reply(
-            400,
-            JSON,
-            "{\"detail\":\"" + BODY_MARKER + " " + SUBJECT + "\"}"
-          )
-        )
-        .then(
-          reply(
-            200,
-            JSON,
-            "[{\"username\":\"" + BODY_MARKER + "\",\"isClient\":false}]"
-          )
-        );
-      RemoteBabaUserInfoExtractor extractor = extractor(harness, PATIENT);
-
-      BabaException refused = assertThrows(
-        BabaException.class,
-        () -> asCurrent(token(SUBJECT), extractor::getPreferredUsername)
-      );
-      assertEquals(Kind.CLIENT_ERROR, refused.kind());
-      assertFalse(
-        refused.getMessage().contains(BODY_MARKER),
-        refused.getMessage()
-      );
-
-      assertEquals(
-        BODY_MARKER,
-        asCurrent(token("subject-2"), extractor::getPreferredUsername)
-      );
-
-      List<String> lines = log.lines();
-      assertFalse(lines.isEmpty(), "no log line was captured");
-      for (String line : lines) {
-        assertFalse(line.contains("subject-"), line);
-        assertFalse(line.contains(BODY_MARKER), line);
-        assertFalse(line.contains("web-tok-"), line);
-      }
-    }
-  }
-
-  @Test
-  void aRelativeUriResolvesAgainstTheBaseUrlOfTheWebClient()
-    throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(reply(200, JSON, KARI));
-      RemoteBabaUserInfoExtractor extractor = new RemoteBabaUserInfoExtractor(
-        harness.webClientWithBaseUrl(),
-        "/users",
-        PATIENT
-      );
-
-      assertEquals(
-        "kari",
-        asCurrent(token(SUBJECT), extractor::getPreferredUsername)
-      );
-      assertEquals(
-        List.of("/users/authenticatedUser"),
-        harness.stub.seen.stream().map(StubBaba.Seen::path).toList()
-      );
     }
   }
 }

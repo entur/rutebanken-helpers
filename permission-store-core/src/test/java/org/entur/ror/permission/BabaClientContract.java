@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
 import org.entur.ror.permission.BabaException.Kind;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,6 +71,16 @@ public abstract class BabaClientContract {
   /** A client with the timeout that the tests of the contract use for a call that is answered at once. */
   protected final BabaClient client() {
     return client(baba.baseUrl() + "/", Duration.ofMillis(500));
+  }
+
+  /** A retrying client with two attempts, under a cache that keeps answers and failures for 30 s. */
+  protected static CachingBabaClient retriedAndCached(BabaClient client) {
+    return new CachingBabaClient(
+      new RetryingBabaClient(client, 2),
+      Duration.ofSeconds(30),
+      Duration.ofSeconds(30),
+      10
+    );
   }
 
   protected final BabaException failure(BabaClient client) {
@@ -177,22 +186,14 @@ public abstract class BabaClientContract {
   }
 
   private void interruptedWhileWaiting(StubBaba.Reply reply) throws Exception {
-    interruptedWhileWaiting(reply, client -> client);
-  }
-
-  private void interruptedWhileWaiting(
-    StubBaba.Reply reply,
-    Function<BabaClient, BabaClient> wrap
-  ) throws Exception {
     baba.then(reply);
-    BabaClient client = wrap.apply(
-      client(baba.baseUrl(), Duration.ofSeconds(20))
-    );
+    BabaClient client = client(baba.baseUrl(), Duration.ofSeconds(20));
 
     Interrupted result = interruptedAfterTheRequest(() ->
       client.roleAssignments(USER)
     );
 
+    assertEquals(Kind.UNREACHABLE, result.failure().kind());
     assertTrue(
       result.flagKept(),
       "the interrupt flag is lost, kind " + result.failure().kind()
@@ -231,15 +232,45 @@ public abstract class BabaClientContract {
     assertEquals(Kind.BAD_RESPONSE, failure(client()).kind());
   }
 
+  /**
+   * A refusal, a server error and a redirect are answered by one request: the client does not repeat them here, and
+   * does not follow the redirect.
+   */
   @Test
-  void aRefusalIsUnauthorizedAndNotTriedAgainHere() {
-    baba.then(reply(401, "application/json", ""));
+  void aStatusThatIsNotRepeatedHereIsAnsweredByOneRequest() {
+    assertOneRequestAnswers(
+      reply(401, "application/json", ""),
+      Kind.UNAUTHORIZED,
+      401
+    );
+    assertOneRequestAnswers(
+      reply(503, "application/json", ""),
+      Kind.SERVER_ERROR,
+      503
+    );
+    assertOneRequestAnswers(
+      exchange -> {
+        exchange.getResponseHeaders().add("Location", "/elsewhere");
+        exchange.sendResponseHeaders(302, -1);
+      },
+      Kind.BAD_RESPONSE,
+      302
+    );
+  }
+
+  private void assertOneRequestAnswers(
+    StubBaba.Reply answer,
+    Kind kind,
+    int status
+  ) {
+    int requestsBefore = baba.seen.size();
+    baba.then(answer);
 
     BabaException e = failure(client());
 
-    assertEquals(Kind.UNAUTHORIZED, e.kind());
-    assertEquals(401, e.status().orElseThrow());
-    assertEquals(1, baba.seen.size());
+    assertEquals(kind, e.kind(), "status " + status);
+    assertEquals(status, e.status().orElseThrow());
+    assertEquals(requestsBefore + 1, baba.seen.size());
   }
 
   @Test
@@ -256,17 +287,6 @@ public abstract class BabaClientContract {
       List.of(authorizationAfter(0), authorizationAfter(1)),
       baba.seen.stream().map(StubBaba.Seen::authorization).toList()
     );
-  }
-
-  @Test
-  void aServerErrorIsAServerError() {
-    baba.then(reply(503, "application/json", ""));
-
-    BabaException e = failure(client());
-
-    assertEquals(Kind.SERVER_ERROR, e.kind());
-    assertEquals(503, e.status().orElseThrow());
-    assertEquals(1, baba.seen.size());
   }
 
   @Test
@@ -289,31 +309,25 @@ public abstract class BabaClientContract {
     assertFalse(e.getMessage().contains(tokenOf(baba.seen.get(0))));
   }
 
+  /** A body that stalls after the headers, and no answer at all, are both a timeout within the bound. */
   @Test
-  void aBodyThatStallsAfterTheHeadersIsBounded() {
-    baba.then(StubBaba.stalledAfterHeaders(10_000));
+  void aStalledAnswerIsATimeoutWithinTheBound() {
+    for (StubBaba.Reply stall : List.of(
+      StubBaba.stalledAfterHeaders(10_000),
+      StubBaba.silent(10_000)
+    )) {
+      baba.then(stall);
 
-    long start = System.nanoTime();
-    BabaException e = assertTimeoutPreemptively(
-      Duration.ofSeconds(5),
-      () -> failure(client())
-    );
-    long took = Duration.ofNanos(System.nanoTime() - start).toMillis();
+      long start = System.nanoTime();
+      BabaException e = assertTimeoutPreemptively(
+        Duration.ofSeconds(5),
+        () -> failure(client())
+      );
+      long took = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
-    assertEquals(Kind.TIMEOUT, e.kind());
-    assertTrue(took < 3_000, "took " + took + " ms");
-  }
-
-  @Test
-  void noAnswerAtAllIsBounded() {
-    baba.then(StubBaba.silent(10_000));
-
-    BabaException e = assertTimeoutPreemptively(
-      Duration.ofSeconds(5),
-      () -> failure(client())
-    );
-
-    assertEquals(Kind.TIMEOUT, e.kind());
+      assertEquals(Kind.TIMEOUT, e.kind());
+      assertTrue(took < 3_000, "took " + took + " ms");
+    }
   }
 
   @Test
@@ -342,19 +356,6 @@ public abstract class BabaClientContract {
   }
 
   @Test
-  void aUserIsNotNothingEvenWhenTheAnswerIs204() {
-    baba.then(reply(204, "application/json", ""));
-    BabaClient client = client();
-
-    BabaException e = assertThrows(
-      BabaException.class,
-      () -> client.user(USER)
-    );
-
-    assertEquals(Kind.BAD_RESPONSE, e.kind());
-  }
-
-  @Test
   void aUser() {
     baba.then(
       reply(
@@ -368,13 +369,21 @@ public abstract class BabaClientContract {
     assertEquals("/authenticatedUser", baba.seen.get(0).path());
   }
 
+  /** An empty list is no user, and a 204 is not a user even though it is not an error. */
   @Test
   void noUserIsABadResponse() {
-    baba.then(reply(200, "application/json", "[]"));
-    assertEquals(
-      Kind.BAD_RESPONSE,
-      assertThrows(BabaException.class, () -> client().user(USER)).kind()
-    );
+    for (StubBaba.Reply answer : List.of(
+      reply(200, "application/json", "[]"),
+      reply(204, "application/json", "")
+    )) {
+      baba.then(answer);
+
+      BabaException e = assertThrows(
+        BabaException.class,
+        () -> client().user(USER)
+      );
+      assertEquals(Kind.BAD_RESPONSE, e.kind());
+    }
   }
 
   @Test
@@ -430,58 +439,15 @@ public abstract class BabaClientContract {
     interruptedWhileWaiting(StubBaba.stalledAfterHeaders(10_000));
   }
 
-  @Test
-  void anInterruptDuringTheBodyIsNotRepeatedAndNotKept() throws Exception {
-    AtomicReference<BabaClient> composed = new AtomicReference<>();
-    interruptedWhileWaiting(
-      StubBaba.stalledAfterHeaders(10_000),
-      client -> {
-        composed.set(
-          new CachingBabaClient(
-            new RetryingBabaClient(client, 2),
-            Duration.ofSeconds(10),
-            Duration.ofSeconds(30),
-            10
-          )
-        );
-        return composed.get();
-      }
-    );
-
-    assertEquals(1, baba.seen.size());
-    baba.then(reply(200, "application/json", ROLES));
-    assertEquals(1, composed.get().roleAssignments(USER).size());
-    assertEquals(2, baba.seen.size());
-  }
-
-  @Test
-  void anInterruptedCallerIsUnreachableAndKeepsTheFlag() throws Exception {
-    baba.then(StubBaba.silent(10_000));
-    BabaClient client = client(baba.baseUrl(), Duration.ofSeconds(20));
-
-    Interrupted result = interruptedAfterTheRequest(() ->
-      client.roleAssignments(USER)
-    );
-
-    assertEquals(Kind.UNREACHABLE, result.failure().kind());
-    assertTrue(
-      result.flagKept(),
-      "the interrupt flag is lost, kind " + result.failure().kind()
-    );
-    assertTrue(
-      result.tookMillis() < 5_000,
-      "took " + result.tookMillis() + " ms"
-    );
-  }
-
+  /**
+   * An interrupt during the body is not repeated by the retry, and leaves no failure in the cache: the next call asks
+   * Baba again and gets the answer.
+   */
   @Test
   void anInterruptedCallLeavesNoFailureInTheCache() throws Exception {
     baba.then(StubBaba.stalledAfterHeaders(10_000));
-    CachingBabaClient cached = new CachingBabaClient(
-      new RetryingBabaClient(client(baba.baseUrl(), Duration.ofSeconds(20)), 2),
-      Duration.ofSeconds(30),
-      Duration.ofSeconds(30),
-      10
+    CachingBabaClient cached = retriedAndCached(
+      client(baba.baseUrl(), Duration.ofSeconds(20))
     );
 
     Interrupted result = interruptedAfterTheRequest(() ->
@@ -490,6 +456,9 @@ public abstract class BabaClientContract {
 
     assertEquals(Kind.UNREACHABLE, result.failure().kind());
     assertTrue(result.flagKept(), "the interrupt flag is lost");
+    assertTrue(result.tookMillis() < 5_000, "took " + result.tookMillis());
+    assertNoSecrets(result.failure());
+    assertEquals(1, baba.seen.size());
 
     baba.then(reply(200, "application/json", ROLES));
     AtomicReference<List<RoleAssignment>> answer = new AtomicReference<>();
@@ -517,66 +486,42 @@ public abstract class BabaClientContract {
     assertEquals(1, client().roleAssignments(USER).size());
   }
 
+  /** An error whose body stalls after the headers is answered at once, with the kind and the status of the error. */
   @Test
-  void aRefusalIsUnauthorizedEvenWhenTheBodyStalls() {
-    baba.then(StubBaba.stalledAfterHeaders(401, 10_000));
-
-    BabaException e = failureWithin(
-      1_500,
-      client(baba.baseUrl(), Duration.ofSeconds(3))
-    );
-
-    assertEquals(Kind.UNAUTHORIZED, e.kind());
+  void aStalledErrorBodyKeepsItsKindAndStatus() {
+    assertStalledErrorIs(401, Kind.UNAUTHORIZED);
+    assertStalledErrorIs(403, Kind.CLIENT_ERROR);
+    assertStalledErrorIs(503, Kind.SERVER_ERROR);
   }
 
-  @Test
-  void aClientErrorWithABodyThatStallsIsAClientError() {
-    baba.then(StubBaba.stalledAfterHeaders(403, 10_000));
+  private void assertStalledErrorIs(int status, Kind kind) {
+    baba.then(StubBaba.stalledAfterHeaders(status, 10_000));
 
     BabaException e = failureWithin(
       1_500,
       client(baba.baseUrl(), Duration.ofSeconds(3))
     );
 
-    assertEquals(Kind.CLIENT_ERROR, e.kind());
-    assertEquals(403, e.status().orElseThrow());
+    assertEquals(kind, e.kind(), "status " + status);
+    assertEquals(status, e.status().orElseThrow());
   }
 
+  /** A body over the limit is refused at once: a 2xx is a bad response, and an error keeps its kind. */
   @Test
-  void aServerErrorWithABodyThatStallsIsAServerError() {
-    baba.then(StubBaba.stalledAfterHeaders(503, 10_000));
-
-    BabaException e = failureWithin(
-      1_500,
-      client(baba.baseUrl(), Duration.ofSeconds(3))
-    );
-
-    assertEquals(Kind.SERVER_ERROR, e.kind());
-    assertEquals(503, e.status().orElseThrow());
+  void aBodyOverTheLimitIsRefusedAtOnce() {
+    assertOverTheLimitIs(200, Kind.BAD_RESPONSE);
+    assertOverTheLimitIs(503, Kind.SERVER_ERROR);
   }
 
-  @Test
-  void aBodyOverTheLimitIsABadResponseAtOnce() {
-    baba.then(StubBaba.chunked(200, 8L * 1024 * 1024 + 1));
+  private void assertOverTheLimitIs(int status, Kind kind) {
+    baba.then(StubBaba.chunked(status, 8L * 1024 * 1024 + 1));
 
     BabaException e = failureWithin(
       1_500,
       client(baba.baseUrl(), Duration.ofSeconds(3))
     );
 
-    assertEquals(Kind.BAD_RESPONSE, e.kind());
-  }
-
-  @Test
-  void aServerErrorWithABodyOverTheLimitIsStillAServerError() {
-    baba.then(StubBaba.chunked(503, 8L * 1024 * 1024 + 1));
-
-    BabaException e = failureWithin(
-      1_500,
-      client(baba.baseUrl(), Duration.ofSeconds(3))
-    );
-
-    assertEquals(Kind.SERVER_ERROR, e.kind());
+    assertEquals(kind, e.kind(), "status " + status);
   }
 
   @Test
@@ -602,12 +547,7 @@ public abstract class BabaClientContract {
     baba
       .then(reply(503, "application/json", ""))
       .then(reply(200, "application/json", ROLES));
-    CachingBabaClient cached = new CachingBabaClient(
-      new RetryingBabaClient(client(), 2),
-      Duration.ofSeconds(30),
-      Duration.ofSeconds(30),
-      10
-    );
+    CachingBabaClient cached = retriedAndCached(client());
 
     assertEquals(1, cached.roleAssignments(USER).size());
     assertEquals(2, baba.seen.size());
@@ -621,12 +561,7 @@ public abstract class BabaClientContract {
     baba
       .then(reply(503, "application/json", ""))
       .then(reply(503, "application/json", ""));
-    CachingBabaClient cached = new CachingBabaClient(
-      new RetryingBabaClient(client(), 2),
-      Duration.ofSeconds(30),
-      Duration.ofSeconds(30),
-      10
-    );
+    CachingBabaClient cached = retriedAndCached(client());
 
     BabaException first = assertThrows(
       BabaException.class,
@@ -641,20 +576,6 @@ public abstract class BabaClientContract {
     );
     assertEquals(Kind.SERVER_ERROR, second.kind());
     assertEquals(2, baba.seen.size());
-  }
-
-  @Test
-  void aRedirectIsABadResponseAndIsNotFollowed() {
-    baba.then(exchange -> {
-      exchange.getResponseHeaders().add("Location", "/elsewhere");
-      exchange.sendResponseHeaders(302, -1);
-    });
-
-    BabaException e = failure(client());
-
-    assertEquals(Kind.BAD_RESPONSE, e.kind());
-    assertEquals(302, e.status().orElseThrow());
-    assertEquals(1, baba.seen.size());
   }
 
   @Test

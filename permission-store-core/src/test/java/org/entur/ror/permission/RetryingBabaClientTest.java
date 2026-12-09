@@ -27,9 +27,8 @@ class RetryingBabaClientTest {
     final Queue<Object> script = new ArrayDeque<>();
     int calls;
 
-    ScriptedClient then(Object outcome) {
-      script.add(outcome);
-      return this;
+    ScriptedClient(Object... outcomes) {
+      script.addAll(List.of(outcomes));
     }
 
     private Object next() {
@@ -56,6 +55,25 @@ class RetryingBabaClientTest {
     }
   }
 
+  /** The role name of the answer, when the retrying client makes at most {@code attempts} attempts. */
+  private static String answerAfter(ScriptedClient scripted, int attempts) {
+    return new RetryingBabaClient(scripted, attempts)
+      .roleAssignments(USER)
+      .get(0)
+      .r;
+  }
+
+  /** The failure thrown, when the retrying client makes at most {@code attempts} attempts. */
+  private static BabaException failureAfter(
+    ScriptedClient scripted,
+    int attempts
+  ) {
+    return assertThrows(
+      BabaException.class,
+      () -> new RetryingBabaClient(scripted, attempts).roleAssignments(USER)
+    );
+  }
+
   @AfterEach
   void clearInterrupt() {
     Thread.interrupted();
@@ -63,117 +81,99 @@ class RetryingBabaClientTest {
 
   @Test
   void aServerErrorIsTriedAgain() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.SERVER_ERROR))
-      .then("viewer");
-    assertEquals(
-      "viewer",
-      new RetryingBabaClient(scripted, 2).roleAssignments(USER).get(0).r
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.SERVER_ERROR),
+      "viewer"
     );
+    assertEquals("viewer", answerAfter(scripted, 2));
     assertEquals(2, scripted.calls);
   }
 
   @Test
   void anUnreachableBabaIsTriedAgain() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.UNREACHABLE))
-      .then(failure(BabaException.Kind.SERVER_ERROR))
-      .then("viewer");
-    assertEquals(
-      "viewer",
-      new RetryingBabaClient(scripted, 3).roleAssignments(USER).get(0).r
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNREACHABLE),
+      failure(BabaException.Kind.SERVER_ERROR),
+      "viewer"
     );
+    assertEquals("viewer", answerAfter(scripted, 3));
     assertEquals(3, scripted.calls);
   }
 
   @Test
   void aTimeoutIsNotTriedAgain() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.TIMEOUT))
-      .then("viewer");
-    BabaException e = assertThrows(
-      BabaException.class,
-      () -> new RetryingBabaClient(scripted, 3).roleAssignments(USER)
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.TIMEOUT),
+      "viewer"
     );
+    BabaException e = failureAfter(scripted, 3);
     assertEquals(BabaException.Kind.TIMEOUT, e.kind());
     assertEquals(1, scripted.calls);
   }
 
   @Test
   void theLastFailureIsThrownWhenTheAttemptsAreUsedUp() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.UNREACHABLE))
-      .then(failure(BabaException.Kind.SERVER_ERROR));
-    BabaException e = assertThrows(
-      BabaException.class,
-      () -> new RetryingBabaClient(scripted, 2).roleAssignments(USER)
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNREACHABLE),
+      failure(BabaException.Kind.SERVER_ERROR)
     );
+    BabaException e = failureAfter(scripted, 2);
     assertEquals(BabaException.Kind.SERVER_ERROR, e.kind());
     assertEquals(2, scripted.calls);
   }
 
   @Test
   void aRefusedTokenIsTriedOnceMoreAndThatDoesNotUseUpAnAttempt() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.UNAUTHORIZED))
-      .then("viewer");
-    assertEquals(
-      "viewer",
-      new RetryingBabaClient(scripted, 1).roleAssignments(USER).get(0).r
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNAUTHORIZED),
+      "viewer"
     );
+    assertEquals("viewer", answerAfter(scripted, 1));
     assertEquals(2, scripted.calls);
   }
 
   @Test
   void aSecondRefusalIsThrown() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.UNAUTHORIZED))
-      .then(failure(BabaException.Kind.UNAUTHORIZED));
-    BabaException e = assertThrows(
-      BabaException.class,
-      () -> new RetryingBabaClient(scripted, 3).roleAssignments(USER)
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNAUTHORIZED),
+      failure(BabaException.Kind.UNAUTHORIZED)
     );
+    BabaException e = failureAfter(scripted, 3);
     assertEquals(BabaException.Kind.UNAUTHORIZED, e.kind());
     assertEquals(2, scripted.calls);
   }
 
   @Test
   void aRefusalAfterAServerErrorIsStillTriedOnceMore() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.SERVER_ERROR))
-      .then(failure(BabaException.Kind.UNAUTHORIZED))
-      .then("viewer");
-    assertEquals(
-      "viewer",
-      new RetryingBabaClient(scripted, 2).roleAssignments(USER).get(0).r
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.SERVER_ERROR),
+      failure(BabaException.Kind.UNAUTHORIZED),
+      "viewer"
     );
+    assertEquals("viewer", answerAfter(scripted, 2));
     assertEquals(3, scripted.calls);
   }
 
   @Test
   void theFreeRepeatAfterARefusalDoesNotWidenTheBoundOnOtherFailures() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.UNAUTHORIZED))
-      .then(failure(BabaException.Kind.SERVER_ERROR))
-      .then(failure(BabaException.Kind.SERVER_ERROR));
-    BabaException e = assertThrows(
-      BabaException.class,
-      () -> new RetryingBabaClient(scripted, 2).roleAssignments(USER)
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNAUTHORIZED),
+      failure(BabaException.Kind.SERVER_ERROR),
+      failure(BabaException.Kind.SERVER_ERROR)
     );
+    BabaException e = failureAfter(scripted, 2);
     assertEquals(BabaException.Kind.SERVER_ERROR, e.kind());
     assertEquals(3, scripted.calls);
   }
 
   @Test
   void aRefusalThatComesAfterAServerErrorIsThrownTheSecondTime() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.SERVER_ERROR))
-      .then(failure(BabaException.Kind.UNAUTHORIZED))
-      .then(failure(BabaException.Kind.UNAUTHORIZED));
-    BabaException e = assertThrows(
-      BabaException.class,
-      () -> new RetryingBabaClient(scripted, 2).roleAssignments(USER)
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.SERVER_ERROR),
+      failure(BabaException.Kind.UNAUTHORIZED),
+      failure(BabaException.Kind.UNAUTHORIZED)
     );
+    BabaException e = failureAfter(scripted, 2);
     assertEquals(BabaException.Kind.UNAUTHORIZED, e.kind());
     assertEquals(3, scripted.calls);
   }
@@ -184,11 +184,8 @@ class RetryingBabaClientTest {
       BabaException.Kind.CLIENT_ERROR,
       BabaException.Kind.BAD_RESPONSE
     )) {
-      ScriptedClient scripted = new ScriptedClient().then(failure(kind));
-      BabaException e = assertThrows(
-        BabaException.class,
-        () -> new RetryingBabaClient(scripted, 3).roleAssignments(USER)
-      );
+      ScriptedClient scripted = new ScriptedClient(failure(kind));
+      BabaException e = failureAfter(scripted, 3);
       assertEquals(kind, e.kind());
       assertEquals(1, scripted.calls);
     }
@@ -196,8 +193,9 @@ class RetryingBabaClientTest {
 
   @Test
   void aBugIsNotTriedAgain() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(new IllegalStateException("bug"));
+    ScriptedClient scripted = new ScriptedClient(
+      new IllegalStateException("bug")
+    );
     assertThrows(
       IllegalStateException.class,
       () -> new RetryingBabaClient(scripted, 3).roleAssignments(USER)
@@ -207,9 +205,10 @@ class RetryingBabaClientTest {
 
   @Test
   void usersAreTriedAgainToo() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(failure(BabaException.Kind.SERVER_ERROR))
-      .then("kari");
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.SERVER_ERROR),
+      "kari"
+    );
     assertEquals(
       "kari",
       new RetryingBabaClient(scripted, 2).user(USER).username
@@ -233,19 +232,14 @@ class RetryingBabaClientTest {
       BabaException.Kind.SERVER_ERROR,
       BabaException.Kind.UNAUTHORIZED
     )) {
-      ScriptedClient scripted = new ScriptedClient() {
+      ScriptedClient scripted = new ScriptedClient(failure(kind), "viewer") {
         @Override
         public List<RoleAssignment> roleAssignments(AuthenticatedUser user) {
           Thread.currentThread().interrupt();
           return super.roleAssignments(user);
         }
-      }
-        .then(failure(kind))
-        .then("viewer");
-      BabaException e = assertThrows(
-        BabaException.class,
-        () -> new RetryingBabaClient(scripted, 3).roleAssignments(USER)
-      );
+      };
+      BabaException e = failureAfter(scripted, 3);
       assertEquals(kind, e.kind());
       assertEquals(1, scripted.calls, kind.toString());
       assertTrue(Thread.interrupted(), "the flag is kept: " + kind);
@@ -254,19 +248,15 @@ class RetryingBabaClientTest {
 
   @Test
   void aFailureCausedByAnInterruptionIsNotTriedAgainAndTheFlagIsRestored() {
-    ScriptedClient scripted = new ScriptedClient()
-      .then(
-        new BabaException(
-          BabaException.Kind.UNREACHABLE,
-          "interrupted",
-          new RuntimeException(new InterruptedException())
-        )
-      )
-      .then("viewer");
-    BabaException e = assertThrows(
-      BabaException.class,
-      () -> new RetryingBabaClient(scripted, 3).roleAssignments(USER)
+    ScriptedClient scripted = new ScriptedClient(
+      new BabaException(
+        BabaException.Kind.UNREACHABLE,
+        "interrupted",
+        new RuntimeException(new InterruptedException())
+      ),
+      "viewer"
     );
+    BabaException e = failureAfter(scripted, 3);
     assertEquals(BabaException.Kind.UNREACHABLE, e.kind());
     assertEquals(1, scripted.calls);
     assertTrue(Thread.interrupted());

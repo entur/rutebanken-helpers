@@ -6,6 +6,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.rutebanken.helper.organisation.RoleAssignment;
@@ -15,6 +16,30 @@ class BabaWireFormatTest {
 
   private static BabaException.Kind kindOf(Runnable action) {
     return assertThrows(BabaException.class, action::run).kind();
+  }
+
+  /** The warnings that the wire format logs while the action runs. */
+  private static List<ILoggingEvent> warningsOf(Runnable action) {
+    Logger logger = (Logger) LoggerFactory.getLogger(BabaWireFormat.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      action.run();
+    } finally {
+      logger.detachAppender(appender);
+    }
+    return appender.list
+      .stream()
+      .filter(event -> event.getLevel() == Level.WARN)
+      .toList();
+  }
+
+  /** Fails if the message or any cause of the failure carries the word {@code secret}. */
+  private static void assertNoSecretIn(Throwable failure) {
+    for (Throwable t = failure; t != null; t = t.getCause()) {
+      assertFalse(String.valueOf(t.getMessage()).contains("secret"));
+    }
   }
 
   @Test
@@ -43,32 +68,21 @@ class BabaWireFormatTest {
 
   @Test
   void ignoringUnknownFieldsKeepsTheAssignmentAndDoesNotWarn() {
-    Logger logger = (Logger) LoggerFactory.getLogger(BabaWireFormat.class);
-    ListAppender<ILoggingEvent> appender = new ListAppender<>();
-    appender.start();
-    logger.addAppender(appender);
-    List<RoleAssignment> roles;
-    try {
-      roles =
+    List<RoleAssignment> roles = new ArrayList<>();
+    List<ILoggingEvent> warnings = warningsOf(() ->
+      roles.addAll(
         BabaWireFormat.roleAssignments(
           200,
           "[{\"r\":\"viewer\",\"o\":\"RB\",\"validUntil\":\"2027-01-01\"},{\"r\":\"editor\",\"o\":\"RB\"}]",
           BabaWireFormat.UnknownFields.IGNORE
-        );
-    } finally {
-      logger.detachAppender(appender);
-    }
+        )
+      )
+    );
     assertEquals(
       List.of("viewer", "editor"),
       roles.stream().map(r -> r.r).toList()
     );
-    assertEquals(
-      0,
-      appender.list
-        .stream()
-        .filter(event -> event.getLevel() == Level.WARN)
-        .count()
-    );
+    assertEquals(0, warnings.size());
   }
 
   @Test
@@ -106,62 +120,34 @@ class BabaWireFormatTest {
     );
   }
 
+  /**
+   * The warning for unknown fields names at most five of them, each cut to 64 characters, on one line with the
+   * characters that are not plain replaced, and never carries a value.
+   */
   @Test
-  void theWarningForAnUnknownFieldNamesTheFieldAndNotTheValues() {
-    Logger logger = (Logger) LoggerFactory.getLogger(BabaWireFormat.class);
-    ListAppender<ILoggingEvent> appender = new ListAppender<>();
-    appender.start();
-    logger.addAppender(appender);
-    try {
+  void theWarningNamesTheFieldsOnOneCappedLineAndNotTheValues() {
+    String longName = "x".repeat(500);
+    List<ILoggingEvent> warnings = warningsOf(() ->
       BabaWireFormat.roleAssignments(
         200,
-        "[{\"r\":\"secretrole\",\"o\":\"secretorg\",\"validUntil\":\"secretdate\"}]"
-      );
-    } finally {
-      logger.detachAppender(appender);
-    }
-    List<ILoggingEvent> warnings = appender.list
-      .stream()
-      .filter(event -> event.getLevel() == Level.WARN)
-      .toList();
+        "[{\"r\":\"secretrole\",\"validUntil\":\"secretdate\",\"bad\\nname \\u001b[31m\":1,\"" +
+        longName +
+        "\":1,\"f3\":1,\"f4\":1,\"f5\":1,\"f6\":1,\"f7\":1}]"
+      )
+    );
+
     assertEquals(1, warnings.size());
     String message = warnings.get(0).getFormattedMessage();
     assertTrue(message.contains("validUntil"), message);
     assertFalse(message.contains("secret"), message);
-  }
-
-  @Test
-  void theWarningIsOneLineAndCapped() {
-    Logger logger = (Logger) LoggerFactory.getLogger(BabaWireFormat.class);
-    ListAppender<ILoggingEvent> appender = new ListAppender<>();
-    appender.start();
-    logger.addAppender(appender);
-    String longName = "x".repeat(500);
-    try {
-      BabaWireFormat.roleAssignments(
-        200,
-        "[{\"r\":\"viewer\",\"bad\\nname \\u001b[31m\":1,\"" +
-        longName +
-        "\":1,\"f3\":1,\"f4\":1,\"f5\":1,\"f6\":1,\"f7\":1}]"
-      );
-    } finally {
-      logger.detachAppender(appender);
-    }
-    List<ILoggingEvent> warnings = appender.list
-      .stream()
-      .filter(event -> event.getLevel() == Level.WARN)
-      .toList();
-    assertEquals(1, warnings.size());
-    String message = warnings.get(0).getFormattedMessage();
     assertFalse(message.contains("\n"), message);
     assertFalse(message.contains("\r"), message);
     assertFalse(message.contains("\u001b"), message);
     assertTrue(message.contains("bad?name"), message);
-    assertFalse(message.contains("x".repeat(65)), message);
     assertTrue(message.contains("x".repeat(64)), message);
-    assertFalse(message.contains("f6"), message);
-    assertFalse(message.contains("f7"), message);
-    assertTrue(message.contains("f5"), message);
+    assertFalse(message.contains("x".repeat(65)), message);
+    assertTrue(message.contains("f4"), message);
+    assertFalse(message.contains("f5"), message);
   }
 
   @Test
@@ -171,45 +157,11 @@ class BabaWireFormatTest {
   }
 
   @Test
-  void aStreamOfObjectsIsNotAListOfRoleAssignments() {
+  void anAnswerThatIsNotAListOfRoleAssignmentsIsBadResponse() {
     for (String body : List.of(
+      "  ",
       "{\"r\":\"viewer\"}",
-      "{\"r\":\"viewer\"}\n{\"r\":\"editor\"}\n"
-    )) {
-      assertEquals(
-        BabaException.Kind.BAD_RESPONSE,
-        kindOf(() -> BabaWireFormat.roleAssignments(200, body)),
-        body
-      );
-    }
-  }
-
-  @Test
-  void aUserIsOneObjectOrAListOfOne() {
-    assertEquals("u", BabaWireFormat.user("{\"username\":\"u\"}").username);
-    assertEquals(
-      BabaException.Kind.BAD_RESPONSE,
-      kindOf(() ->
-        BabaWireFormat.user("{\"username\":\"u\"}\n{\"username\":\"v\"}\n")
-      )
-    );
-    assertEquals(
-      BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaWireFormat.user(""))
-    );
-  }
-
-  @Test
-  void noBodyIsNotAnAnswer() {
-    assertEquals(
-      BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaWireFormat.roleAssignments(200, "  "))
-    );
-  }
-
-  @Test
-  void answersThatAreNotRoleAssignments() {
-    for (String body : List.of(
+      "{\"r\":\"viewer\"}\n{\"r\":\"editor\"}\n",
       "not json",
       "[1]",
       "[{\"o\":\"RB\"}]",
@@ -234,33 +186,15 @@ class BabaWireFormatTest {
 
   @Test
   void aFailureDoesNotCarryTheBody() {
-    BabaException e = assertThrows(
-      BabaException.class,
-      () ->
-        BabaWireFormat.roleAssignments(
-          200,
-          "[{\"r\":\"viewer\",\"o\":\"secretorg\",\"e\":[]}]"
-        )
-    );
-    assertFalse(String.valueOf(e.getMessage()).contains("secret"));
-    for (
-      Throwable cause = e.getCause();
-      cause != null;
-      cause = cause.getCause()
-    ) {
-      assertFalse(String.valueOf(cause.getMessage()).contains("secret"));
-    }
-    BabaException notJson = assertThrows(
-      BabaException.class,
-      () -> BabaWireFormat.roleAssignments(200, "[secretbody")
-    );
-    assertFalse(String.valueOf(notJson.getMessage()).contains("secret"));
-    for (
-      Throwable cause = notJson.getCause();
-      cause != null;
-      cause = cause.getCause()
-    ) {
-      assertFalse(String.valueOf(cause.getMessage()).contains("secret"));
+    for (String body : List.of(
+      "[{\"r\":\"viewer\",\"o\":\"secretorg\",\"e\":[]}]",
+      "[secretbody"
+    )) {
+      BabaException e = assertThrows(
+        BabaException.class,
+        () -> BabaWireFormat.roleAssignments(200, body)
+      );
+      assertNoSecretIn(e);
     }
   }
 
@@ -278,7 +212,7 @@ class BabaWireFormatTest {
       );
       assertEquals(BabaException.Kind.BAD_RESPONSE, e.kind());
       assertNull(e.getCause());
-      assertFalse(String.valueOf(e.getMessage()).contains("secret"));
+      assertNoSecretIn(e);
     }
   }
 
@@ -305,38 +239,30 @@ class BabaWireFormatTest {
   }
 
   @Test
-  void aUserThatIsNotAnObjectIsNotAnAnswer() {
-    for (String body : List.of("[null]", "[1]", "[\"kari\"]", "[[]]")) {
+  void aUserIsOneObjectOrAListOfOne() {
+    assertEquals("u", BabaWireFormat.user("{\"username\":\"u\"}").username);
+    assertEquals("u", BabaWireFormat.user("[{\"username\":\"u\"}]").username);
+  }
+
+  @Test
+  void anAnswerThatIsNotExactlyOneUserIsBadResponse() {
+    for (String body : List.of(
+      "",
+      "[]",
+      "{\"username\":\"u\"}\n{\"username\":\"v\"}\n",
+      "[null]",
+      "[1]",
+      "[\"kari\"]",
+      "[[]]",
+      "[{\"username\":\"a\",\"username\":\"b\"}]",
+      "[{\"username\":\"a\"},{\"username\":\"b\"}]"
+    )) {
       assertEquals(
         BabaException.Kind.BAD_RESPONSE,
         kindOf(() -> BabaWireFormat.user(body)),
         body
       );
     }
-  }
-
-  @Test
-  void aUserWithTheSameFieldTwiceIsNotAnAnswer() {
-    assertEquals(
-      BabaException.Kind.BAD_RESPONSE,
-      kindOf(() ->
-        BabaWireFormat.user("[{\"username\":\"a\",\"username\":\"b\"}]")
-      )
-    );
-  }
-
-  @Test
-  void noUserOrManyUsersIsNotAnAnswer() {
-    assertEquals(
-      BabaException.Kind.BAD_RESPONSE,
-      kindOf(() -> BabaWireFormat.user("[]"))
-    );
-    assertEquals(
-      BabaException.Kind.BAD_RESPONSE,
-      kindOf(() ->
-        BabaWireFormat.user("[{\"username\":\"a\"},{\"username\":\"b\"}]")
-      )
-    );
   }
 
   /**
