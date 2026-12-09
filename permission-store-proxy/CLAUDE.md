@@ -2,6 +2,8 @@
 
 ## Overview
 
+The Baba types (`AuthenticatedUser`, `BabaUser`, `BabaContactDetails`) and `BabaRoleAssignmentExtractor` live in `permission-store-core`; this module is the `WebClient` adapter and depends on it.
+
 The `permission-store-proxy` module is a Java library that provides OAuth2-based authentication and authorization integration with the Entur organization repository (Baba). It extracts role assignments and user information from authenticated JWT tokens and retrieves detailed permissions from the Baba service.
 
 ## Purpose
@@ -17,20 +19,20 @@ This module serves as a proxy/adapter layer between Spring Security OAuth2 authe
 
 ### Authentication Models
 
-- **`AuthenticatedUser`**: Represents an OAuth2 authenticated user or M2M client, extracted from JWT tokens
+- **`AuthenticatedUser`** (in permission-store-core): Represents an OAuth2 authenticated user or M2M client, extracted from JWT tokens
   - Supports multiple issuers (Internal, Partner)
   - Includes subject, organisation ID, permissions, issuer, and username
   - Distinguishes between end users and machine-to-machine clients
   - Provides DTO for serialization
 
-- **`BabaUser`**: Details about a user account in Baba database or M2M client
+- **`BabaUser`** (in permission-store-core): Details about a user account in Baba database or M2M client
   - Contains username, client flag, and contact details
 
-- **`BabaContactDetails`**: Contact information for users
+- **`BabaContactDetails`** (in permission-store-core): Contact information for users
 
 ### Role Assignment Extractors
 
-- **`BabaRoleAssignmentExtractor`**: Abstract base class implementing `RoleAssignmentExtractor`
+- **`BabaRoleAssignmentExtractor`** (in permission-store-core): Abstract base class implementing `RoleAssignmentExtractor`
   - Validates JWT authentication
   - Delegates to concrete implementations for actual role retrieval
 
@@ -54,6 +56,7 @@ This module serves as a proxy/adapter layer between Spring Security OAuth2 authe
 
 ```
 permission-store-proxy
+├── permission-store-core (sibling module)
 ├── organisation (sibling module)
 ├── oauth2-resource-server (sibling module)
 ├── caffeine (caching)
@@ -148,8 +151,7 @@ The codebase includes several `TODO Permission Store migration` comments indicat
 
 ## Testing
 
-The module includes unit tests:
-- `AuthenticatedUserTest`: Tests authenticated user creation and validation
+The module has no unit tests of its own; `AuthenticatedUser` is tested in `permission-store-core`.
 
 ## License
 
