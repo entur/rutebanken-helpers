@@ -19,8 +19,8 @@ A collection of shared Java libraries for reuse across Entur's route database, j
 | [oauth2-resource-server](oauth2-resource-server/README.md) | JWT validation for a resource server: multi-issuer support, audience validation, user information. No HTTP client |
 | [oauth2](oauth2/README.md) | Authorized `WebClient`s with OAuth2 client credentials. Also brings oauth2-resource-server, for compatibility: prefer oauth2-resource-server for token validation |
 | [permission-store-core](permission-store-core/README.md) | Baba types and extension point, no HTTP client |
-| [permission-store-proxy](permission-store-proxy/README.md) | Baba API integration for user/role management |
-| [permission-store-restclient](permission-store-restclient/README.md) | Baba client on Spring's `RestClient`, no webflux |
+| [permission-store-proxy](permission-store-proxy/README.md) | Baba API integration for user/role management: the `WebClient` adapter of core's `BabaClient`, with the `Remote*` extractors |
+| [permission-store-restclient](permission-store-restclient/README.md) | Baba client on Spring's `RestClient`, no webflux. Both adapters pass the same `BabaClientContract` |
 | [slack](slack/README.md) | Slack webhook notification service |
 | [entur-google-pubsub](entur-google-pubsub/README.md) | Google Cloud Pub/Sub base configuration |
 | [stopplace-changelog](stopplace-changelog/README.md) | Kafka-based stop place event streaming |

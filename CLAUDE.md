@@ -22,8 +22,8 @@ Multi-module Maven library project maintained by Entur. Provides shared Java uti
 | `oauth2-resource-server` | `oauth2-resource-server` | JWT validation: multi-issuer support, audience validation, user information. No HTTP client, so no webflux or OAuth2 client on the classpath |
 | `oauth2` | `oauth2` | `oauth2-resource-server`, and the authorized WebClient |
 | `permission-store-core` | `permission-store-core` | Baba types and extension point, no HTTP client |
-| `permission-store-proxy` | `permission-store-proxy` | Baba API integration for user/role management |
-| `permission-store-restclient` | `permission-store-restclient` | Baba client on Spring's `RestClient`, no webflux |
+| `permission-store-proxy` | `permission-store-proxy` | Baba API integration for user/role management: the `WebClient` adapter of `BabaClient`, with the `Remote*` extractors |
+| `permission-store-restclient` | `permission-store-restclient` | Baba client on Spring's `RestClient`, no webflux. Both adapters pass the same `BabaClientContract` |
 | `slack` | `slack` | Slack webhook notification service |
 | `entur-google-pubsub` | `entur-google-pubsub` | Google Cloud Pub/Sub base configuration |
 | `stopplace-changelog` | `stopplace-changelog` | Kafka consumer for stop place lifecycle events |
@@ -72,7 +72,7 @@ storage-gcp-gcs        → storage
 - **Extension by subclassing**: `HazelCastService` is designed to be subclassed; override `updateDefaultMapConfig()`, `getAdditionalMapConfigurations()`, `getSerializerConfigs()`.
 - **JWT role claims**: Role assignments use compact field names (`r`, `o`, `z`, `e`) to keep JWT tokens small. See `organisation/RoleAssignment.java`.
 - **Blob storage**: All implementations share the `BlobStoreRepository` interface. Switch backends by swapping the implementation bean.
-- **Caching**: `permission-store-proxy` uses Caffeine (10s TTL); `permission-store-core` has `CachingBabaClient`. `hazelcast4-helper` provides distributed Hazelcast cache.
+- **Caching**: `permission-store-core`'s `CachingBabaClient` (Caffeine: answers 10s, failures 2s) is used by the proxy's `Remote*` extractors; the restclient does not cache, so its caller composes `CachingBabaClient` around it. `hazelcast4-helper` provides distributed Hazelcast cache.
 
 ## Testing
 

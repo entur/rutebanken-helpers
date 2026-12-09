@@ -36,19 +36,19 @@ This module serves as a proxy/adapter layer between Spring Security OAuth2 authe
   - Validates JWT authentication
   - Delegates to concrete implementations for actual role retrieval
 
-- **`RemoteBabaRoleAssignmentExtractor`**: Retrieves role assignments via Baba REST API
+- **`RemoteBabaRoleAssignmentExtractor`**: a `ClientBabaRoleAssignmentExtractor` (core) over `CachingBabaClient(RetryingBabaClient(WebClientBabaClient, 2))`, built in `RemoteBabaClients`
   - Uses Spring WebClient for HTTP calls
-  - Implements 10-second caching (Caffeine) to reduce API load during burst requests
-  - Retry logic with exponential backoff for 5xx errors (3 attempts)
+  - 10-second answer cache and 2-second failure cache, shared by the callers of one user
+  - One repeat for a server error or an unreachable Baba, at once; a 401 is repeated once
   - POST to `/roleAssignments` endpoint with authenticated user details
 
 ### User Information Extractors
 
-- **`RemoteBabaUserInfoExtractor`**: Implements `UserInfoExtractor` interface
+- **`RemoteBabaUserInfoExtractor`**: a `ClientBabaUserInfoExtractor` (core) over the same composition, so it implements the `UserInfoExtractor` interface
   - Retrieves user information from Baba API
-  - 10-second cache using Caffeine
+  - Same caches and repeats as the role assignment extractor
   - POST to `/authenticatedUser` endpoint
-  - Provides preferred name and username for display
+  - Provides preferred name and username for display; the JWT is read from the security context of the calling thread
 
 ## Architecture
 
@@ -59,7 +59,7 @@ permission-store-proxy
 ├── permission-store-core (sibling module)
 ├── organisation (sibling module)
 ├── oauth2-resource-server (sibling module)
-├── caffeine (caching)
+├── caffeine (caching, through permission-store-core's CachingBabaClient)
 └── Spring WebFlux (reactive WebClient)
 ```
 
@@ -127,16 +127,18 @@ String username = userInfoExtractor.getPreferredUsername();
 
 ## Caching Strategy
 
-Both extractors use Caffeine cache with:
-- **TTL**: 10 seconds
-- **Eviction**: Write-time based
+Both extractors keep answers in `CachingBabaClient` (Caffeine) with:
+- **TTL**: 10 seconds for an answer, 2 seconds for a `BabaException`, which is thrown again
+- **Bound**: 10,000 entries for each question (role assignments, user)
 - **Rationale**: Reduces load during burst requests (e.g., page refresh, @PostFilter operations)
 
 ## Error Handling
 
 ### Retry Logic
-- HTTP 5xx errors trigger exponential backoff retry (3 attempts, 1s initial delay)
-- HTTP 4xx errors are logged with payload details and thrown immediately
+- A server error or an unreachable Baba is tried once more, at once (`RetryingBabaClient`, 2 attempts, no backoff)
+- A timeout is not repeated; each request waits at most 12 seconds
+- A 401 is repeated once, with the token that the WebClient's filter now sends
+- HTTP 4xx errors are a `BabaException` (`CLIENT_ERROR`), not repeated; the payload is not logged
 
 ### Validation
 - Missing subject or issuer throws `NullPointerException`
@@ -147,11 +149,12 @@ Both extractors use Caffeine cache with:
 
 The codebase includes several `TODO Permission Store migration` comments indicating ongoing migration work:
 - Legacy `permissions` claim will be removed
-- Debug logging for 4xx errors will be removed
 
 ## Testing
 
-`WebClientBabaClientTest` runs the core's `BabaClientContract` on the WebClient adapter and adds its own cases: the codec limit, the request, the logging, the construction and the mapping of the exceptions of the pipeline. `AuthenticatedUser` is tested in `permission-store-core`.
+`WebClientBabaClientTest` runs the core's `BabaClientContract` on the WebClient adapter and adds its own cases: the codec limit, the request, the logging, the construction and the mapping of the exceptions of the pipeline. `WebClientBabaClientNettyTest` runs the same on Reactor Netty.
+
+`RemoteBabaRoleAssignmentExtractorTest` and `RemoteBabaUserInfoExtractorTest` test the `Remote*` extractors through a real WebClient against `StubBaba` (core test-jar): the burst, the repeats, the failure cache, the timeout, the 401 with a new token, the log lines after a 4xx, and for the user the security context and the errors. `RemoteBabaTestSupport` holds their shared helpers. `AuthenticatedUser` is tested in `permission-store-core`.
 
 ## License
 
@@ -164,10 +167,10 @@ Licensed under EUPL v1.2 - See pom.xml for details.
 
 ## WebClientBabaClient
 
-- `WebClientBabaClient` is a `BabaClient` on a caller's `WebClient`. The `Remote*` extractors still use their own code and are not changed by it; the two can be migrated later.
+- `WebClientBabaClient` is a `BabaClient` on a caller's `WebClient`. The `Remote*` extractors are built on it, composed as `CachingBabaClient(RetryingBabaClient(...), 10 s, 2 s, 10_000)` in `RemoteBabaClients`, which is package-private: the public constructors of the extractors keep their signatures.
 - The status decides the kind before the body is read. An error body is cancelled (subscribed and disposed), not drained with `releaseBody()`: `exchangeToMono` drains an unread body before it propagates an error, so a stalled 401/403/503 body would hold the error until the timeout. `aRefusalIsUnauthorizedEvenWhenTheBodyStalls` and its siblings keep this true.
 - An answer is read with `DataBufferUtils.join` under the codecs' `maxInMemorySize` (the byte-array decoder of `strategies()`, Spring's 256 KiB if there is none). It is not read with `bodyToMono`: that parses the Content-Type header, so `garbage` fails, and the body text must not reach Spring's decoder logging.
-- `roleAssignments` uses `BabaWireFormat.UnknownFields.IGNORE` (lenient, as the `Remote*` extractors read them: Spring's Jackson decoder ignores unknown properties). `user` is strict through `BabaWireFormat.user`.
+- `roleAssignments` uses `BabaWireFormat.UnknownFields.IGNORE` (lenient, as the `Remote*` extractors read them: Spring's Jackson decoder ignores unknown properties). `user` reads through `BabaWireFormat.user`: scalars are coerced as Jackson does by default, and a field given twice is `BAD_RESPONSE`.
 - The request body is sent as bytes so Spring does not log the claims at DEBUG. `WebClientBabaClientTest.theBodyOfTheRequestIsNotLoggedAtDebug` checks it with `org.springframework` at DEBUG and requires a DEBUG line to be captured.
 - Timeouts: `.timeout(timeout)` covers the filter (the token), the connect, the headers and the body. `block()` throws the `java.util.concurrent.TimeoutException` wrapped in a Reactor exception, so the cause chain is searched, not the top-level type. A `WebClientRequestException` is `UNREACHABLE` if its chain has a `ConnectException` or an `HttpConnectTimeoutException` (a connect that failed or was too slow). Otherwise it is `TIMEOUT` if its chain has a timeout: a `TimeoutException`, `SocketTimeoutException`, `HttpTimeoutException`, or a cause whose class name ends in `TimeoutException` (Netty's read timeout, matched by name so that main code needs no Netty class).
 - Interrupts: `block()` throws a Reactor exception with an `InterruptedException` cause. The adapter maps it to `UNREACHABLE` and sets the flag again if it is not set. With Reactor 3.8.8, on JDK 17.0.13 and 25, the flag was already set when the exception was caught, so the adapter's own `interrupt()` is not exercised by the contract.

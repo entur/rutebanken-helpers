@@ -23,3 +23,4 @@ Behaviour:
 - A role assignment with a field other than `r`, `o`, `z`, `e` grants nothing and is logged (field names only). The `permission-store-proxy` adapter ignores unknown fields instead.
 - No message carries a token, the claims of the user or the body of an answer.
 - Answers are not kept: wrap the client in `CachingBabaClient`.
+- The behaviour tests of this client are the core's `BabaClientContract`, which the WebClient adapter (`permission-store-proxy`) runs as well. The two adapters differ in two ways: the unknown-field treatment of a role assignment (dropped here, ignored in the proxy), and the size of an answer (at most 8 MiB here; in the proxy, the codecs' `maxInMemorySize` of the WebClient, 256 KiB by default).

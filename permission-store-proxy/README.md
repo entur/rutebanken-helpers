@@ -15,7 +15,7 @@ This module acts as a proxy layer between Spring Security OAuth2 authentication 
 - **User Information Extraction**: Retrieve user profile and contact details
 - **Multi-Issuer Support**: Support for Internal, Partner, and legacy RoR authentication issuers
 - **Performance Optimization**: Built-in caching (10s TTL) to reduce API load during burst requests
-- **Resilient HTTP Calls**: Automatic retry with exponential backoff for transient failures
+- **Resilient HTTP Calls**: A server error or an unreachable Baba is tried once more, at once; each request to Baba is bounded at 12 seconds
 - **Machine-to-Machine Support**: Handle both end-user and M2M client authentication
 
 ## Installation
@@ -39,7 +39,8 @@ import org.entur.ror.permission.RemoteBabaRoleAssignmentExtractor;
 import org.rutebanken.helper.organisation.RoleAssignmentExtractor;
 import org.springframework.web.reactive.function.client.WebClient;
 
-// Create an authorized WebClient
+// Create an authorized WebClient. A static header is not replaced after a 401,
+// so use an OAuth2 WebClient (AuthorizedWebClientBuilder in the oauth2 module) for a token that is refreshed.
 WebClient webClient = WebClient.builder()
     .baseUrl("https://baba-api-url")
     .defaultHeader("Authorization", "Bearer " + token)
@@ -57,7 +58,7 @@ List<RoleAssignment> roles = extractor.getRoleAssignmentsForUser(authentication)
 
 ### Baba Client (`WebClientBabaClient`)
 
-`WebClientBabaClient` is a `BabaClient` (from `permission-store-core`) on the same `WebClient`. The `Remote*` extractors above do not use it yet and keep working as they are. Compose it with the core's retry and cache:
+`WebClientBabaClient` is a `BabaClient` (from `permission-store-core`) on a `WebClient`. The `Remote*` extractors above are built on it: each one asks through the composition below, with the same settings, so a direct use of the client and an extractor give the same answers. Compose it the same way:
 
 ```java
 BabaClient baba = new CachingBabaClient(
@@ -70,10 +71,11 @@ BabaClient baba = new CachingBabaClient(
 List<RoleAssignment> roles = baba.roleAssignments(AuthenticatedUser.of(jwtAuthenticationToken));
 ```
 
-- One request for each call, to `<uri>/roleAssignments` or `<uri>/authenticatedUser`. The whole call waits at most 12 seconds by default (`WebClientBabaClient(webClient, uri, timeout)` changes it), the token from the WebClient's OAuth2 filter included.
-- The WebClient decides the connector and the authorization. Its codecs' `maxInMemorySize` is the limit of an answer: a larger answer is `BAD_RESPONSE`. The default of Spring is 256 KiB, so raise it when Baba's answers can be larger.
-- Role assignments are read leniently: a field that the reader does not know is ignored and the assignment is kept.
+- One request for each call, to `<uri>/roleAssignments` or `<uri>/authenticatedUser`. Each request waits at most 12 seconds by default (`WebClientBabaClient(webClient, uri, timeout)` changes it), the token from the WebClient's OAuth2 filter included.
+- The WebClient decides the connector and the authorization. Its codecs' `maxInMemorySize` is the limit of an answer as a whole: a larger answer is `BAD_RESPONSE`. The default of Spring is 256 KiB, so raise it when Baba's answers can be larger.
+- Role assignments are read leniently about unknown fields: a field that the reader does not know is ignored and the assignment is kept. The other reading rules are those of `BabaWireFormat` (see Behaviour changes).
 - The module needs no HTTP connector. The tests use Spring's JDK connector.
+- `permission-store-restclient` is the `RestClient` adapter. Both adapters pass the same `BabaClientContract` from `permission-store-core`.
 
 ### User Information Extraction
 
@@ -156,24 +158,41 @@ The module calls the following Baba API endpoints:
 - **`BabaRoleAssignmentExtractor`**: Abstract base class for role assignment extraction
 - **`RemoteBabaRoleAssignmentExtractor`**: Retrieves role assignments via Baba REST API
 - **`RemoteBabaUserInfoExtractor`**: Retrieves user information via Baba REST API
-- **`WebClientBabaClient`**: `BabaClient` on a `WebClient`, one request per call, status mapped before the body is read (not yet used by the extractors above)
+- **`WebClientBabaClient`**: `BabaClient` on a `WebClient`, one request per call, status mapped before the body is read. The `Remote*` extractors are built on it
 - **`BabaUser`**: Represents user account details from Baba
 - **`BabaContactDetails`**: User contact information
 
 ### Caching Strategy
 
-Both extractors implement short-lived caching using Caffeine:
+Both extractors keep their answers in `CachingBabaClient` (Caffeine):
 
-- **Cache Duration**: 10 seconds
-- **Eviction Policy**: Time-based (write-time)
+- **Answer duration**: 10 seconds
+- **Failure duration**: 2 seconds; a failure is thrown again to the callers that ask in that time, without a call to Baba
+- **Size**: at most 10,000 entries for each question (role assignments, user)
 - **Purpose**: Reduce load during burst requests (page refreshes, @PostFilter operations)
 
 ### Error Handling
 
-- **5xx Errors**: Automatic retry with exponential backoff (3 attempts, 1s initial delay)
-- **4xx Errors**: Immediate failure with detailed logging
+- **Server errors and an unreachable Baba**: tried once more, at once, with no pause; then a `BabaException` (`SERVER_ERROR` or `UNREACHABLE`) is thrown
+- **Timeouts**: a `BabaException` (`TIMEOUT`) after at most 12 seconds for each request to Baba, not repeated
+- **401**: the request is repeated once; a second refusal is a `BabaException` (`UNAUTHORIZED`)
+- **Other 4xx errors**: a `BabaException` (`CLIENT_ERROR`), not repeated; the payload is not logged
 - **Invalid Tokens**: Throws `AccessDeniedException`
 - **Missing Required Claims**: Throws `IllegalArgumentException`
+
+### Behaviour changes from the previous release
+
+- Each request to Baba is bounded: 12 seconds by default, the token included (it was unbounded).
+- A failure is kept for 2 seconds and thrown again.
+- 2 attempts without backoff instead of up to 4 with exponential backoff (1 s first).
+- A timeout is not repeated.
+- A 401 is repeated once. The OAuth2 filter of `AuthorizedWebClientBuilder` drops the token on a 401; a WebClient built without such a failure handler sends the same token again, costing one wasted request.
+- The payload of a 4xx is no longer logged.
+- A missing or duplicate user is a `BabaException` (`BAD_RESPONSE`) instead of `IllegalArgumentException`/`IllegalStateException`.
+- The cache is bounded to 10 000 entries per question (it was unbounded).
+- Answers are read by this module's mapper (`BabaWireFormat`), not by the WebClient's codecs. For role assignments, a scalar of the wrong type, a field given twice, a top-level single object and a further JSON value after the answer are `BAD_RESPONSE`; Spring's decoder accepted each of them (a further value added its role assignments to the result). Other text after the answer was refused by Spring too. For `user()`, scalars are still coerced; a field given twice is `BAD_RESPONSE` where Spring's decoder accepted it (last value wins); a further JSON value after the answer is `BAD_RESPONSE` where it made two users (`IllegalStateException` before). Other trailing text was refused by Spring too.
+- Unknown fields of a role assignment are still ignored here (the core default would drop the assignment; strict is a separate decision).
+- The codecs' `maxInMemorySize` bounds an answer (a larger one is `BAD_RESPONSE`). Before, the limit applied to each element of the array; it now applies to the whole answer.
 
 ## Dependencies
 
@@ -182,7 +201,7 @@ This module depends on:
 - **organisation**: Role assignment and user info interfaces
 - **oauth2-resource-server**: JWT validation and user information helpers
 - **Spring WebFlux**: Reactive WebClient for HTTP calls
-- **Caffeine**: High-performance caching library
+- **Caffeine**: High-performance caching library, used by `CachingBabaClient` in `permission-store-core`
 - **Spring Security OAuth2**: JWT token processing
 
 ## Development
@@ -206,7 +225,6 @@ This module is undergoing migration to a new permission store architecture. Curr
 - Removal of legacy `permissions` JWT claim
 - Removal of legacy `preferred_username` JWT claim
 - Deprecation of RoR issuer support
-- Removal of debug logging for 4xx errors
 
 ## License
 
