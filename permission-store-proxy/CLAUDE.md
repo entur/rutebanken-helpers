@@ -151,7 +151,7 @@ The codebase includes several `TODO Permission Store migration` comments indicat
 
 ## Testing
 
-The module has no unit tests of its own; `AuthenticatedUser` is tested in `permission-store-core`.
+`WebClientBabaClientTest` runs the core's `BabaClientContract` on the WebClient adapter and adds its own cases: the codec limit, the request, the logging, the construction and the mapping of the exceptions of the pipeline. `AuthenticatedUser` is tested in `permission-store-core`.
 
 ## License
 
@@ -161,3 +161,15 @@ Licensed under EUPL v1.2 - See pom.xml for details.
 
 - **organisation**: Defines `RoleAssignment` and `RoleAssignmentExtractor` interfaces
 - **oauth2-resource-server**: JWT validation and user information helpers
+
+## WebClientBabaClient
+
+- `WebClientBabaClient` is a `BabaClient` on a caller's `WebClient`. The `Remote*` extractors still use their own code and are not changed by it; the two can be migrated later.
+- The status decides the kind before the body is read. An error body is cancelled (subscribed and disposed), not drained with `releaseBody()`: `exchangeToMono` drains an unread body before it propagates an error, so a stalled 401/403/503 body would hold the error until the timeout. `aRefusalIsUnauthorizedEvenWhenTheBodyStalls` and its siblings keep this true.
+- An answer is read with `DataBufferUtils.join` under the codecs' `maxInMemorySize` (the byte-array decoder of `strategies()`, Spring's 256 KiB if there is none). It is not read with `bodyToMono`: that parses the Content-Type header, so `garbage` fails, and the body text must not reach Spring's decoder logging.
+- `roleAssignments` uses `BabaWireFormat.UnknownFields.IGNORE` (lenient, as the `Remote*` extractors read them: Spring's Jackson decoder ignores unknown properties). `user` is strict through `BabaWireFormat.user`.
+- The request body is sent as bytes so Spring does not log the claims at DEBUG. `WebClientBabaClientTest.theBodyOfTheRequestIsNotLoggedAtDebug` checks it with `org.springframework` at DEBUG and requires a DEBUG line to be captured.
+- Timeouts: `.timeout(timeout)` covers the filter (the token), the connect, the headers and the body. `block()` throws the `java.util.concurrent.TimeoutException` wrapped in a Reactor exception, so the cause chain is searched, not the top-level type. A `WebClientRequestException` is `TIMEOUT` only if its chain has a timeout that is not an `HttpConnectTimeoutException`.
+- Interrupts: `block()` throws a Reactor exception with an `InterruptedException` cause. The adapter maps it to `UNREACHABLE` and sets the flag again if it is not set. With Reactor 3.8.8, on JDK 17.0.13 and 25, the flag was already set when the exception was caught, so the adapter's own `interrupt()` is not exercised by the contract.
+- No `io.netty` or `reactor.netty` class may be referenced in this module: the caller provides the connector. Check with `grep -rn netty permission-store-proxy/src/main`.
+- The contract test (`WebClientBabaClientTest extends BabaClientContract`, from the core's test-jar) uses an exchange filter that rotates the token after a 401, so the Authorization header of each request is checked.

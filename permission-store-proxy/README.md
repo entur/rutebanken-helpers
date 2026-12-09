@@ -55,6 +55,26 @@ RoleAssignmentExtractor extractor = new RemoteBabaRoleAssignmentExtractor(
 List<RoleAssignment> roles = extractor.getRoleAssignmentsForUser(authentication);
 ```
 
+### Baba Client (`WebClientBabaClient`)
+
+`WebClientBabaClient` is a `BabaClient` (from `permission-store-core`) on the same `WebClient`. The `Remote*` extractors above do not use it yet and keep working as they are. Compose it with the core's retry and cache:
+
+```java
+BabaClient baba = new CachingBabaClient(
+    new RetryingBabaClient(new WebClientBabaClient(webClient, "https://baba-api-url"), 2),
+    Duration.ofSeconds(10),  // ttl of an answer
+    Duration.ofSeconds(2),   // ttl of a failure
+    10_000                   // entries for each question
+);
+
+List<RoleAssignment> roles = baba.roleAssignments(AuthenticatedUser.of(jwtAuthenticationToken));
+```
+
+- One request for each call, to `<uri>/roleAssignments` or `<uri>/authenticatedUser`. The whole call waits at most 12 seconds by default (`WebClientBabaClient(webClient, uri, timeout)` changes it), the token from the WebClient's OAuth2 filter included.
+- The WebClient decides the connector and the authorization. Its codecs' `maxInMemorySize` is the limit of an answer: a larger answer is `BAD_RESPONSE`. The default of Spring is 256 KiB, so raise it when Baba's answers can be larger.
+- Role assignments are read leniently: a field that the reader does not know is ignored and the assignment is kept.
+- The module needs no HTTP connector. The tests use Spring's JDK connector.
+
 ### User Information Extraction
 
 ```java
@@ -136,6 +156,7 @@ The module calls the following Baba API endpoints:
 - **`BabaRoleAssignmentExtractor`**: Abstract base class for role assignment extraction
 - **`RemoteBabaRoleAssignmentExtractor`**: Retrieves role assignments via Baba REST API
 - **`RemoteBabaUserInfoExtractor`**: Retrieves user information via Baba REST API
+- **`WebClientBabaClient`**: `BabaClient` on a `WebClient`, one request per call, status mapped before the body is read (not yet used by the extractors above)
 - **`BabaUser`**: Represents user account details from Baba
 - **`BabaContactDetails`**: User contact information
 
