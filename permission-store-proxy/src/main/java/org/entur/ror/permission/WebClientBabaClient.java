@@ -1,6 +1,7 @@
 package org.entur.ror.permission;
 
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpConnectTimeoutException;
@@ -292,13 +293,19 @@ public class WebClientBabaClient implements BabaClient {
   }
 
   /**
-   * A connect that is too slow is {@link Kind#UNREACHABLE}, so that it is tried again. Any other timeout in the cause
-   * chain is {@link Kind#TIMEOUT}, and the rest, a connection that failed or closed, is {@link Kind#UNREACHABLE}.
+   * A failure while the connection is made, a refused connect or a connect that is too slow, is
+   * {@link Kind#UNREACHABLE}, so that it is tried again. Any other timeout in the cause chain is {@link Kind#TIMEOUT}:
+   * a read that waits too long has used the whole wait of the call. The connector's timeouts are matched by name, so
+   * that the classes of a connector are not needed here: a connector's connect timeout is a {@link ConnectException}
+   * (checked first), and its read timeout is named {@code ...TimeoutException}. The rest is {@link Kind#UNREACHABLE}.
    */
   private static BabaException requestFailure(
     WebClientRequestException request
   ) {
-    if (find(request, HttpConnectTimeoutException.class) != null) {
+    if (
+      find(request, ConnectException.class) != null ||
+      find(request, HttpConnectTimeoutException.class) != null
+    ) {
       return new BabaException(
         Kind.UNREACHABLE,
         "Baba could not be reached in time",
@@ -308,7 +315,8 @@ public class WebClientBabaClient implements BabaClient {
     if (
       find(request, TimeoutException.class) != null ||
       find(request, SocketTimeoutException.class) != null ||
-      find(request, HttpTimeoutException.class) != null
+      find(request, HttpTimeoutException.class) != null ||
+      namedTimeout(request)
     ) {
       return new BabaException(
         Kind.TIMEOUT,
@@ -321,6 +329,18 @@ public class WebClientBabaClient implements BabaClient {
       "Baba could not be reached: " + request.getClass().getSimpleName(),
       request
     );
+  }
+
+  /** A cause whose class name ends in {@code TimeoutException}, such as the read timeout of a connector. */
+  private static boolean namedTimeout(Throwable e) {
+    Throwable t = e;
+    for (int depth = 0; t != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (t.getClass().getSimpleName().endsWith("TimeoutException")) {
+        return true;
+      }
+      t = t.getCause();
+    }
+    return false;
   }
 
   /**

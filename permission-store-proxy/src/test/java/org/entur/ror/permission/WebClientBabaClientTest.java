@@ -19,6 +19,7 @@ import org.rutebanken.helper.organisation.RoleAssignment;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.client.reactive.ClientHttpConnector;
 import org.springframework.http.client.reactive.JdkClientHttpConnector;
 import org.springframework.web.reactive.function.client.ClientRequest;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
@@ -58,6 +59,11 @@ class WebClientBabaClientTest extends BabaClientContract {
         });
   }
 
+  /** The connector of the WebClient under test: Spring's JDK connector here, Reactor Netty in the subclass. */
+  protected ClientHttpConnector connector() {
+    return new JdkClientHttpConnector();
+  }
+
   private WebClient webClient(
     int codecLimit,
     ExchangeFilterFunction... filters
@@ -68,7 +74,7 @@ class WebClientBabaClientTest extends BabaClientContract {
       .build();
     WebClient.Builder builder = WebClient
       .builder()
-      .clientConnector(new JdkClientHttpConnector())
+      .clientConnector(connector())
       .exchangeStrategies(strategies);
     for (ExchangeFilterFunction filter : filters) {
       builder.filter(filter);
@@ -147,12 +153,12 @@ class WebClientBabaClientTest extends BabaClientContract {
         "the request carries the subject"
       );
 
-      List<ILoggingEvent> debug = appender.list
+      List<ILoggingEvent> debug = snapshot(appender)
         .stream()
         .filter(event -> event.getLevel() == Level.DEBUG)
         .toList();
       assertFalse(debug.isEmpty(), "no DEBUG line of Spring was captured");
-      for (ILoggingEvent event : appender.list) {
+      for (ILoggingEvent event : snapshot(appender)) {
         String line = text(event);
         assertFalse(line.contains("subject-1"), line);
         assertFalse(line.contains("body-marker"), line);
@@ -202,7 +208,7 @@ class WebClientBabaClientTest extends BabaClientContract {
     assertEquals(1, client().roleAssignments(USER).size());
   }
 
-  private BabaClient clientFailingWith(Throwable failure) {
+  protected BabaClient clientFailingWith(Throwable failure) {
     return new WebClientBabaClient(
       webClient(CODEC_LIMIT, (request, next) -> Mono.error(failure)),
       baba.baseUrl(),

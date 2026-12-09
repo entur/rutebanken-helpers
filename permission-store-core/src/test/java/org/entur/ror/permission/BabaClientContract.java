@@ -113,6 +113,15 @@ public abstract class BabaClientContract {
     return seen.authorization().substring("Bearer ".length());
   }
 
+  /** The events so far. A connector's threads may still log while the test reads, so the copy is taken under the appender's lock. */
+  protected static List<ILoggingEvent> snapshot(
+    ListAppender<ILoggingEvent> appender
+  ) {
+    synchronized (appender) {
+      return new ArrayList<>(appender.list);
+    }
+  }
+
   /** The text of a log event with the messages of its exception chain. */
   protected static String text(ILoggingEvent event) {
     StringBuilder text = new StringBuilder(event.getFormattedMessage());
@@ -400,7 +409,7 @@ public abstract class BabaClientContract {
         BabaException e = failure(client);
         assertNoSecrets(e);
       }
-      for (ILoggingEvent event : appender.list) {
+      for (ILoggingEvent event : snapshot(appender)) {
         String line = text(event);
         assertFalse(line.contains(SECRET_BODY), line);
         assertFalse(line.contains("subject-1"), line);

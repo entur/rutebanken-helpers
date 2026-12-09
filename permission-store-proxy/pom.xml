@@ -89,6 +89,12 @@
             <artifactId>logback-classic</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- The Netty connector of the WebClient in production: the adapter's contract also runs on it. Test scope only. -->
+        <dependency>
+            <groupId>io.projectreactor.netty</groupId>
+            <artifactId>reactor-netty-http</artifactId>
+            <scope>test</scope>
+        </dependency>
 
     </dependencies>
 
