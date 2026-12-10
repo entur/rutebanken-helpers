@@ -462,4 +462,20 @@ class CachingBabaClientTest {
     );
     assertEquals(2, calls.get());
   }
+
+  @Test
+  void anAnswerIsKeptForAtMostADay() {
+    assertThrows(
+      IllegalArgumentException.class,
+      () -> new CachingBabaClient(null, Duration.ofDays(2), TTL, 10)
+    );
+    assertThrows(
+      IllegalArgumentException.class,
+      () -> new CachingBabaClient(null, TTL, Duration.ofDays(2), 10)
+    );
+    assertThrows(
+      IllegalArgumentException.class,
+      () -> new CachingBabaClient(null, Duration.ofSeconds(-1), TTL, 10)
+    );
+  }
 }

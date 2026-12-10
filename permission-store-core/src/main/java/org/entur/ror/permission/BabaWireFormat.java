@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.rutebanken.helper.organisation.RoleAssignment;
@@ -118,7 +117,6 @@ public final class BabaWireFormat {
     String body,
     UnknownFields unknownFields
   ) {
-    Objects.requireNonNull(unknownFields, "unknownFields");
     if (body.isBlank()) {
       if (status == 204) {
         return List.of();

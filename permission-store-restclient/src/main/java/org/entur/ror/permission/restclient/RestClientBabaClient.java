@@ -8,7 +8,6 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -78,14 +77,7 @@ public class RestClientBabaClient implements BabaClient {
     BabaTokenSupplier tokens,
     Duration timeout
   ) {
-    Objects.requireNonNull(baseUrl, "baseUrl");
-    Objects.requireNonNull(tokens, "tokens");
-    Objects.requireNonNull(timeout, "timeout");
-    if (timeout.isNegative() || timeout.isZero()) {
-      throw new IllegalArgumentException("a wait of some time");
-    }
     this.baseUrl = withoutTrailingSlashes(baseUrl);
-    requireHttpUrl(this.baseUrl);
     this.tokens = tokens;
     this.timeout = timeout;
     JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
@@ -102,24 +94,6 @@ public class RestClientBabaClient implements BabaClient {
       end--;
     }
     return url.substring(0, end);
-  }
-
-  private static void requireHttpUrl(String url) {
-    URI uri;
-    try {
-      uri = URI.create(url);
-    } catch (IllegalArgumentException e) {
-      throw new IllegalArgumentException("the base URL is not a URL", e);
-    }
-    String scheme = uri.getScheme();
-    if (
-      uri.getHost() == null ||
-      !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
-    ) {
-      throw new IllegalArgumentException(
-        "the base URL is an http or https URL with a host"
-      );
-    }
   }
 
   @Override

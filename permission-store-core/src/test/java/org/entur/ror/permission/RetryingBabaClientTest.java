@@ -230,4 +230,12 @@ class RetryingBabaClientTest {
     assertEquals(1, scripted.calls);
     assertTrue(Thread.interrupted());
   }
+
+  @Test
+  void noCallIsMadeWithoutAnAttempt() {
+    assertThrows(
+      IllegalArgumentException.class,
+      () -> new RetryingBabaClient(null, 0)
+    );
+  }
 }

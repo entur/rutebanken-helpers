@@ -8,7 +8,6 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import org.entur.ror.permission.BabaException.Kind;
@@ -71,12 +70,6 @@ public class WebClientBabaClient implements BabaClient {
     String uri,
     Duration timeout
   ) {
-    Objects.requireNonNull(webClient, "webClient");
-    Objects.requireNonNull(uri, "uri");
-    Objects.requireNonNull(timeout, "timeout");
-    if (timeout.isNegative() || timeout.isZero()) {
-      throw new IllegalArgumentException("a wait of some time");
-    }
     this.webClient = webClient;
     this.baseUrl = withoutTrailingSlashes(uri);
     this.timeout = timeout;
@@ -245,13 +238,6 @@ public class WebClientBabaClient implements BabaClient {
         "interrupted while waiting for Baba",
         interrupt
       );
-    }
-    WebClientResponseException response = find(
-      e,
-      WebClientResponseException.class
-    );
-    if (response != null) {
-      return statusFailure(response.getStatusCode().value());
     }
     if (find(e, DataBufferLimitException.class) != null) {
       return new BabaException(Kind.BAD_RESPONSE, "Baba's answer is too long");

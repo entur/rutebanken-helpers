@@ -63,10 +63,6 @@ public final class CachingBabaClient implements BabaClient {
     long maxEntries,
     Ticker ticker
   ) {
-    Objects.requireNonNull(delegate, "delegate");
-    Objects.requireNonNull(ttl, "ttl");
-    Objects.requireNonNull(failureTtl, "failureTtl");
-    Objects.requireNonNull(ticker, "ticker");
     if (
       ttl.isNegative() ||
       ttl.compareTo(LONGEST) > 0 ||
@@ -76,9 +72,6 @@ public final class CachingBabaClient implements BabaClient {
       throw new IllegalArgumentException(
         "an answer is kept for at most a day, and not for a negative time"
       );
-    }
-    if (maxEntries < 1) {
-      throw new IllegalArgumentException("room for at least one entry");
     }
     this.delegate = delegate;
     this.roleAssignments = newCache(ttl, failureTtl, maxEntries, ticker);

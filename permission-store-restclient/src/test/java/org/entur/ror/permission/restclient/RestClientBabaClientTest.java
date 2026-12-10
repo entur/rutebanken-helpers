@@ -9,10 +9,12 @@ import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.entur.ror.permission.BabaClient;
 import org.entur.ror.permission.BabaClientContract;
 import org.entur.ror.permission.BabaException;
 import org.entur.ror.permission.BabaException.Kind;
+import org.entur.ror.permission.CachingBabaClient;
 import org.entur.ror.permission.RetryingBabaClient;
 import org.entur.ror.permission.StubBaba;
 import org.junit.jupiter.api.Test;
@@ -277,5 +279,44 @@ class RestClientBabaClientTest extends BabaClientContract {
     } finally {
       root.detachAppender(appender);
     }
+  }
+
+  @Test
+  void aSupplierThatFailsIsUnauthorizedAndTheFailureIsKept() {
+    AtomicInteger asked = new AtomicInteger();
+    BabaClient client = new CachingBabaClient(
+      new RetryingBabaClient(
+        new RestClientBabaClient(
+          baba.baseUrl(),
+          new BabaTokenSupplier() {
+            @Override
+            public String token() {
+              asked.incrementAndGet();
+              throw new IllegalStateException("token endpoint is down");
+            }
+
+            @Override
+            public void invalidate(String refused) {
+              // a token that is not kept
+            }
+          },
+          Duration.ofMillis(500)
+        ),
+        2
+      ),
+      Duration.ofSeconds(30),
+      Duration.ofSeconds(30),
+      10
+    );
+
+    BabaException first = failure(client);
+    int askedForTheFirst = asked.get();
+    BabaException second = failure(client);
+
+    assertEquals(Kind.UNAUTHORIZED, first.kind());
+    assertEquals(Kind.UNAUTHORIZED, second.kind());
+    assertEquals(askedForTheFirst, asked.get());
+    assertFalse(String.valueOf(first.getMessage()).contains("endpoint"));
+    assertTrue(baba.seen.isEmpty());
   }
 }
