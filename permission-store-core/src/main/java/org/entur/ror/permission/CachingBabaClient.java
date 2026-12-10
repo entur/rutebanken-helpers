@@ -90,36 +90,9 @@ public final class CachingBabaClient implements BabaClient {
       .ticker(ticker)
       .executor(Runnable::run)
       .expireAfter(
-        new Expiry<AuthenticatedUser, Outcome<T>>() {
-          @Override
-          public long expireAfterCreate(
-            AuthenticatedUser key,
-            Outcome<T> value,
-            long currentTime
-          ) {
-            return (value.failure() == null ? ttl : failureTtl).toNanos();
-          }
-
-          @Override
-          public long expireAfterUpdate(
-            AuthenticatedUser key,
-            Outcome<T> value,
-            long currentTime,
-            long currentDuration
-          ) {
-            return currentDuration;
-          }
-
-          @Override
-          public long expireAfterRead(
-            AuthenticatedUser key,
-            Outcome<T> value,
-            long currentTime,
-            long currentDuration
-          ) {
-            return currentDuration;
-          }
-        }
+        Expiry.<AuthenticatedUser, Outcome<T>>creating((key, outcome) ->
+          outcome.failure() == null ? ttl : failureTtl
+        )
       )
       .buildAsync();
   }
@@ -138,54 +111,39 @@ public final class CachingBabaClient implements BabaClient {
    * The first caller for a user puts an unfinished future in the cache and makes the call itself, outside the cache, so a
    * slow call holds up nobody but the callers that ask about the same user. They wait for that future. A call that ends in a
    * bug completes the future with the bug, which Caffeine removes from the cache, so the next call asks again. A call that
-   * ends because its thread was interrupted says nothing about Baba, so the callers that wait for it ask again.
+   * ends because its thread was interrupted says nothing about Baba: its failure goes to the callers that wait for it, and
+   * nothing is kept.
    */
   private static <T> T lookup(
     AsyncCache<AuthenticatedUser, Outcome<T>> cache,
     AuthenticatedUser user,
     Function<AuthenticatedUser, T> call
   ) {
-    while (true) {
-      CompletableFuture<Outcome<T>> mine = new CompletableFuture<>();
-      CompletableFuture<Outcome<T>> stored = cache.get(
-        user,
-        (key, executor) -> mine
-      );
-      if (stored != mine) {
-        try {
-          return await(stored);
-        } catch (Abandoned abandoned) {
-          continue;
-        }
-      }
-      try {
-        T answer = Objects.requireNonNull(
-          call.apply(user),
-          "Baba gave no answer"
-        );
-        mine.complete(new Outcome<>(answer, null));
-        return answer;
-      } catch (BabaException e) {
-        if (Thread.currentThread().isInterrupted()) {
-          cache.asMap().remove(user, mine);
-          mine.completeExceptionally(new Abandoned());
-        } else {
-          mine.complete(new Outcome<>(null, e));
-        }
-        throw e;
-      } catch (Throwable e) {
-        // whatever the call throws, the future is completed: a future left open parks every later caller for this user
-        mine.completeExceptionally(e);
-        throw e;
-      }
+    CompletableFuture<Outcome<T>> mine = new CompletableFuture<>();
+    CompletableFuture<Outcome<T>> stored = cache.get(
+      user,
+      (key, executor) -> mine
+    );
+    if (stored != mine) {
+      return await(stored);
     }
-  }
-
-  /** Tells the waiters of a call that ended with its thread interrupted to ask again; never thrown to a caller. */
-  private static final class Abandoned extends RuntimeException {
-
-    Abandoned() {
-      super(null, null, false, false);
+    try {
+      T answer = Objects.requireNonNull(
+        call.apply(user),
+        "Baba gave no answer"
+      );
+      mine.complete(new Outcome<>(answer, null));
+      return answer;
+    } catch (BabaException e) {
+      if (Thread.currentThread().isInterrupted()) {
+        cache.asMap().remove(user, mine);
+      }
+      mine.complete(new Outcome<>(null, e));
+      throw e;
+    } catch (Throwable e) {
+      // whatever the call throws, the future is completed: a future left open parks every later caller for this user
+      mine.completeExceptionally(e);
+      throw e;
     }
   }
 

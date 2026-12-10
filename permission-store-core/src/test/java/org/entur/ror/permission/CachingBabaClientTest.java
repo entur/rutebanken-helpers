@@ -273,14 +273,16 @@ class CachingBabaClientTest {
     assertEquals(2, fake.roleCalls.get());
   }
 
+  /** A waiter must not stay parked behind a leader that was interrupted, and nothing of that call is kept. */
   @Test
-  void aWaiterAsksAgainWhenTheLeaderIsInterrupted() throws Exception {
+  void aWaiterIsReleasedWhenTheLeaderIsInterruptedAndNothingIsKept()
+    throws Exception {
     fake.hold = new CountDownLatch(1);
     fake.failWhenInterrupted = true;
     ExecutorService pool = newPool(2);
     try {
       Thread[] leaderThread = new Thread[1];
-      Future<List<RoleAssignment>> leader = pool.submit(() -> {
+      pool.submit(() -> {
         leaderThread[0] = Thread.currentThread();
         return client.roleAssignments(user("a"));
       });
@@ -291,15 +293,17 @@ class CachingBabaClientTest {
       awaitWaitersParked();
 
       leaderThread[0].interrupt();
-      ExecutionException e = assertThrows(
-        ExecutionException.class,
-        () -> leader.get(5, TimeUnit.SECONDS)
+      assertInstanceOf(
+        BabaException.class,
+        assertThrows(
+          ExecutionException.class,
+          () -> waiter.get(5, TimeUnit.SECONDS)
+        )
+          .getCause()
       );
-      assertInstanceOf(BabaException.class, e.getCause());
-      await(() -> fake.roleCalls.get() == 2);
 
       fake.hold.countDown();
-      assertEquals("role-of-a", waiter.get(5, TimeUnit.SECONDS).get(0).r);
+      assertEquals("role-of-a", client.roleAssignments(user("a")).get(0).r);
       assertEquals(2, fake.roleCalls.get());
     } finally {
       fake.hold.countDown();
