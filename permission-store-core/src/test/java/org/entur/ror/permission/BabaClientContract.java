@@ -3,13 +3,16 @@ package org.entur.ror.permission;
 import static org.entur.ror.permission.StubBaba.reply;
 import static org.junit.jupiter.api.Assertions.*;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.entur.ror.permission.BabaException.Kind;
 import org.junit.jupiter.api.AfterEach;
@@ -383,6 +386,17 @@ public abstract class BabaClientContract {
     appender.start();
     Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     root.addAppender(appender);
+    // the loggers that could write what Baba answered, at their most talkative
+    Map<Logger, Level> levels = new LinkedHashMap<>();
+    for (String name : List.of(
+      "org.entur.ror.permission",
+      "org.springframework",
+      "reactor"
+    )) {
+      Logger logger = (Logger) LoggerFactory.getLogger(name);
+      levels.put(logger, logger.getLevel());
+      logger.setLevel(Level.TRACE);
+    }
     try {
       BabaClient client = client();
       baba
@@ -416,6 +430,7 @@ public abstract class BabaClientContract {
       }
     } finally {
       root.detachAppender(appender);
+      levels.forEach(Logger::setLevel);
     }
   }
 
