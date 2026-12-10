@@ -42,6 +42,14 @@
         </dependency>
 
         <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.entur.ror.helpers</groupId>
             <artifactId>oauth2-resource-server</artifactId>
             <version>${project.version}</version>

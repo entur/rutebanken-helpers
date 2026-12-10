@@ -23,6 +23,7 @@ Multi-module Maven library project maintained by Entur. Provides shared Java uti
 | `oauth2` | `oauth2` | `oauth2-resource-server`, and the authorized WebClient |
 | `permission-store-core` | `permission-store-core` | Baba types and extension point, no HTTP client |
 | `permission-store-proxy` | `permission-store-proxy` | Baba API integration for user/role management |
+| `permission-store-restclient` | `permission-store-restclient` | Baba client on Spring's `RestClient`, no webflux |
 | `slack` | `slack` | Slack webhook notification service |
 | `entur-google-pubsub` | `entur-google-pubsub` | Google Cloud Pub/Sub base configuration |
 | `stopplace-changelog` | `stopplace-changelog` | Kafka consumer for stop place lifecycle events |
@@ -57,6 +58,7 @@ Prettier for Java is enforced. Always run `mvn prettier:write` before committing
 ```
 permission-store-core  → organisation, oauth2-resource-server
 permission-store-proxy → permission-store-core, organisation, oauth2-resource-server
+permission-store-restclient → permission-store-core
 oauth2                 → organisation, oauth2-resource-server
 oauth2-resource-server → organisation
 stopplace-changelog-starter → stopplace-changelog
@@ -92,3 +94,4 @@ Some modules have their own `CLAUDE.md` with deeper implementation notes:
 - `organisation/CLAUDE.md`
 - `permission-store-core/CLAUDE.md`
 - `permission-store-proxy/CLAUDE.md`
+- `permission-store-restclient/CLAUDE.md`
