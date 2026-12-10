@@ -20,7 +20,6 @@ public final class StubBaba implements AutoCloseable {
     String path,
     String authorization,
     String contentType,
-    String accept,
     String body
   ) {}
 
@@ -53,7 +52,6 @@ public final class StubBaba implements AutoCloseable {
               exchange.getRequestURI().getPath(),
               exchange.getRequestHeaders().getFirst("Authorization"),
               exchange.getRequestHeaders().getFirst("Content-Type"),
-              exchange.getRequestHeaders().getFirst("Accept"),
               body
             )
           );

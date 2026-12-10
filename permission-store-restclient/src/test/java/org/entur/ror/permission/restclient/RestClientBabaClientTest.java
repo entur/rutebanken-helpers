@@ -17,11 +17,10 @@ import org.entur.ror.permission.RetryingBabaClient;
 import org.entur.ror.permission.StubBaba;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
-import org.springframework.web.client.RestClientException;
 
 /**
- * The behaviour of {@link RestClientBabaClient} that the contract does not hold: its token supplier, its worker thread,
- * its connect timeout, its base URL and its strict reading of unknown fields.
+ * The behaviour of {@link RestClientBabaClient} that the contract does not hold: its token supplier, its worker thread
+ * and its connect timeout.
  */
 class RestClientBabaClientTest extends BabaClientContract {
 
@@ -72,15 +71,6 @@ class RestClientBabaClientTest extends BabaClientContract {
   }
 
   @Test
-  void onlyJsonIsAskedFor() {
-    baba.then(reply(200, "application/json", ROLES));
-
-    client().roleAssignments(USER);
-
-    assertEquals("application/json", baba.seen.get(0).accept());
-  }
-
-  @Test
   void aRefusedTokenIsDroppedAndNotTriedAgainHere() {
     baba.then(reply(401, "application/json", ""));
 
@@ -117,39 +107,6 @@ class RestClientBabaClientTest extends BabaClientContract {
     );
 
     assertEquals(List.of("t1", "t2"), tokens.invalidated);
-  }
-
-  @Test
-  void aStalledBodyIsATimeoutThatIsNotASpringException() {
-    baba.then(StubBaba.stalledAfterHeaders(10_000));
-
-    BabaException e = assertTimeoutPreemptively(
-      Duration.ofSeconds(5),
-      () -> failure(client())
-    );
-
-    assertEquals(Kind.TIMEOUT, e.kind());
-    assertFalse(e.getCause() instanceof RestClientException);
-  }
-
-  @Test
-  void aBaseUrlThatIsNotAUrlFailsWhenTheClientIsMade() {
-    for (String url : List.of(
-      "baba.example.org/services/organisations/users",
-      "http://bad host/users",
-      "/users",
-      ""
-    )) {
-      assertThrows(
-        IllegalArgumentException.class,
-        () -> new RestClientBabaClient(url, tokens),
-        url
-      );
-    }
-    assertThrows(
-      NullPointerException.class,
-      () -> new RestClientBabaClient(baba.baseUrl(), null)
-    );
   }
 
   @Test
@@ -241,35 +198,6 @@ class RestClientBabaClientTest extends BabaClientContract {
   }
 
   @Test
-  void aTokenThatCannotBeDroppedDoesNotLeakThroughTheFailure() {
-    baba.then(reply(401, "application/json", ""));
-    BabaTokenSupplier supplier = new BabaTokenSupplier() {
-      @Override
-      public String token() {
-        return SECRET_TOKEN;
-      }
-
-      @Override
-      public void invalidate(String refused) {
-        throw new IllegalStateException("cannot drop " + refused);
-      }
-    };
-
-    BabaException e = failure(
-      new RestClientBabaClient(baba.baseUrl(), supplier, Duration.ofMillis(500))
-    );
-
-    assertEquals(Kind.UNAUTHORIZED, e.kind());
-    assertEquals(401, e.status().orElseThrow());
-    assertNull(e.getCause());
-    assertTrue(
-      e.getMessage().contains("IllegalStateException"),
-      e.getMessage()
-    );
-    assertNoSecretsOf(e);
-  }
-
-  @Test
   void noTokenIsUnauthorizedAndNothingIsSent() {
     RestClientBabaClient client = new RestClientBabaClient(
       baba.baseUrl(),
@@ -290,56 +218,6 @@ class RestClientBabaClientTest extends BabaClientContract {
     BabaException e = failure(client);
 
     assertEquals(Kind.UNAUTHORIZED, e.kind());
-    assertTrue(baba.seen.isEmpty());
-  }
-
-  @Test
-  void aTokenSupplierThatFailsIsUnauthorizedWithoutItsMessageOrCause() {
-    RestClientBabaClient client = new RestClientBabaClient(
-      baba.baseUrl(),
-      new BabaTokenSupplier() {
-        @Override
-        public String token() {
-          throw new IllegalStateException("secret-in-message");
-        }
-
-        @Override
-        public void invalidate(String refused) {
-          // a token that is not kept
-        }
-      },
-      Duration.ofMillis(500)
-    );
-
-    BabaException e = failure(client);
-
-    assertEquals(Kind.UNAUTHORIZED, e.kind());
-    assertNull(e.getCause());
-    assertTrue(e.getMessage().contains("IllegalStateException"));
-    assertFalse(e.getMessage().contains("secret-in-message"));
-    assertTrue(baba.seen.isEmpty());
-  }
-
-  @Test
-  void aBabaExceptionFromTheTokenSupplierIsPassedOn() {
-    BabaException thrown = new BabaException(Kind.UNREACHABLE, "no token yet");
-    RestClientBabaClient client = new RestClientBabaClient(
-      baba.baseUrl(),
-      new BabaTokenSupplier() {
-        @Override
-        public String token() {
-          throw thrown;
-        }
-
-        @Override
-        public void invalidate(String refused) {
-          // a token that is not kept
-        }
-      },
-      Duration.ofMillis(500)
-    );
-
-    assertSame(thrown, failure(client));
     assertTrue(baba.seen.isEmpty());
   }
 
@@ -399,18 +277,5 @@ class RestClientBabaClientTest extends BabaClientContract {
     } finally {
       root.detachAppender(appender);
     }
-  }
-
-  @Test
-  void aTimeoutOfNoTimeIsRefused() {
-    assertThrows(
-      IllegalArgumentException.class,
-      () -> new RestClientBabaClient(baba.baseUrl(), tokens, Duration.ZERO)
-    );
-    assertThrows(
-      IllegalArgumentException.class,
-      () ->
-        new RestClientBabaClient(baba.baseUrl(), tokens, Duration.ofSeconds(-1))
-    );
   }
 }

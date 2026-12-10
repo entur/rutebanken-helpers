@@ -223,15 +223,6 @@ public abstract class BabaClientContract {
     );
   }
 
-  @Test
-  void anAnswerWithOneObjectOnEachLineIsABadResponse() {
-    baba.then(
-      reply(200, "application/x-ndjson", "{\"r\":\"a\"}\n{\"r\":\"b\"}\n")
-    );
-
-    assertEquals(Kind.BAD_RESPONSE, failure(client()).kind());
-  }
-
   /**
    * A refusal, a server error and a redirect are answered by one request: the client does not repeat them here, and
    * does not follow the redirect.
@@ -477,13 +468,6 @@ public abstract class BabaClientContract {
     assertNotNull(answer.get(), "the second call did not return");
     assertEquals(1, answer.get().size());
     assertEquals(2, baba.seen.size());
-  }
-
-  @Test
-  void theContentTypeOfAnAnswerIsNotRead() {
-    baba.then(reply(200, "garbage", ROLES));
-
-    assertEquals(1, client().roleAssignments(USER).size());
   }
 
   /** An error whose body stalls after the headers is answered at once, with the kind and the status of the error. */

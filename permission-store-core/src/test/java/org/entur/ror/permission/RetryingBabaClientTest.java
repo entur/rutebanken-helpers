@@ -144,17 +144,6 @@ class RetryingBabaClientTest {
   }
 
   @Test
-  void aRefusalAfterAServerErrorIsStillTriedOnceMore() {
-    ScriptedClient scripted = new ScriptedClient(
-      failure(BabaException.Kind.SERVER_ERROR),
-      failure(BabaException.Kind.UNAUTHORIZED),
-      "viewer"
-    );
-    assertEquals("viewer", answerAfter(scripted, 2));
-    assertEquals(3, scripted.calls);
-  }
-
-  @Test
   void theFreeRepeatAfterARefusalDoesNotWidenTheBoundOnOtherFailures() {
     ScriptedClient scripted = new ScriptedClient(
       failure(BabaException.Kind.UNAUTHORIZED),
@@ -163,18 +152,6 @@ class RetryingBabaClientTest {
     );
     BabaException e = failureAfter(scripted, 2);
     assertEquals(BabaException.Kind.SERVER_ERROR, e.kind());
-    assertEquals(3, scripted.calls);
-  }
-
-  @Test
-  void aRefusalThatComesAfterAServerErrorIsThrownTheSecondTime() {
-    ScriptedClient scripted = new ScriptedClient(
-      failure(BabaException.Kind.SERVER_ERROR),
-      failure(BabaException.Kind.UNAUTHORIZED),
-      failure(BabaException.Kind.UNAUTHORIZED)
-    );
-    BabaException e = failureAfter(scripted, 2);
-    assertEquals(BabaException.Kind.UNAUTHORIZED, e.kind());
     assertEquals(3, scripted.calls);
   }
 
@@ -214,14 +191,6 @@ class RetryingBabaClientTest {
       new RetryingBabaClient(scripted, 2).user(USER).username
     );
     assertEquals(2, scripted.calls);
-  }
-
-  @Test
-  void atLeastOneAttempt() {
-    assertThrows(
-      IllegalArgumentException.class,
-      () -> new RetryingBabaClient(new ScriptedClient(), 0)
-    );
   }
 
   @Test

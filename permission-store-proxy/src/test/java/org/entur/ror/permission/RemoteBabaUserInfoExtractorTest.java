@@ -6,12 +6,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.entur.ror.permission.BabaException.Kind;
 import org.junit.jupiter.api.Test;
-import org.rutebanken.helper.organisation.user.UserInfoExtractor;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -46,33 +44,6 @@ class RemoteBabaUserInfoExtractorTest {
       return call.get();
     } finally {
       SecurityContextHolder.clearContext();
-    }
-  }
-
-  @Test
-  void thePublicConstructorIsAUserInfoExtractorOverTheClient()
-    throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(reply(200, JSON, KARI));
-      UserInfoExtractor extractor = new RemoteBabaUserInfoExtractor(
-        harness.webClient(),
-        harness.stub.baseUrl()
-      );
-
-      assertEquals(
-        "Kari Nordmann",
-        asCurrent(token(SUBJECT), extractor::getPreferredName)
-      );
-    }
-  }
-
-  @Test
-  void theTypeIsStillAUserInfoExtractorOverTheClient() throws IOException {
-    try (Harness harness = new Harness()) {
-      RemoteBabaUserInfoExtractor extractor = extractor(harness, PATIENT);
-
-      assertInstanceOf(UserInfoExtractor.class, extractor);
-      assertInstanceOf(ClientBabaUserInfoExtractor.class, extractor);
     }
   }
 

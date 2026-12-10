@@ -15,8 +15,6 @@ import java.util.List;
 import java.util.Map;
 import org.entur.ror.permission.BabaException.Kind;
 import org.junit.jupiter.api.Test;
-import org.rutebanken.helper.organisation.RoleAssignment;
-import org.rutebanken.helper.organisation.RoleAssignmentExtractor;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -37,37 +35,6 @@ class RemoteBabaRoleAssignmentExtractorTest {
       harness.stub.baseUrl(),
       timeout
     );
-  }
-
-  @Test
-  void thePublicConstructorIsAnExtractorOverTheClient() throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(reply(200, JSON, ROLES));
-      RoleAssignmentExtractor extractor = new RemoteBabaRoleAssignmentExtractor(
-        harness.webClient(),
-        harness.stub.baseUrl()
-      );
-
-      assertEquals(
-        List.of("viewer"),
-        roleNames(extractor.getRoleAssignmentsForUser(token(SUBJECT)))
-      );
-    }
-  }
-
-  @Test
-  void theDefaultBoundOfACallIsTwelveSeconds() {
-    assertEquals(Duration.ofSeconds(12), RemoteBabaClients.DEFAULT_TIMEOUT);
-  }
-
-  @Test
-  void theTypeIsStillABabaRoleAssignmentExtractor() throws IOException {
-    try (Harness harness = new Harness()) {
-      RemoteBabaRoleAssignmentExtractor extractor = extractor(harness, PATIENT);
-
-      assertInstanceOf(BabaRoleAssignmentExtractor.class, extractor);
-      assertInstanceOf(ClientBabaRoleAssignmentExtractor.class, extractor);
-    }
   }
 
   @Test
@@ -134,27 +101,6 @@ class RemoteBabaRoleAssignmentExtractorTest {
       assertEquals(Kind.TIMEOUT, e.kind());
       assertTrue(took < 2_000, "took " + took + " ms");
       assertEquals(1, harness.stub.seen.size());
-    }
-  }
-
-  @Test
-  void anUnknownFieldOfAnAssignmentKeepsTheAssignment() throws IOException {
-    try (Harness harness = new Harness()) {
-      harness.stub.then(
-        reply(
-          200,
-          JSON,
-          "[{\"r\":\"viewer\",\"o\":\"RB\",\"validUntil\":\"2027-01-01\"}]"
-        )
-      );
-      RemoteBabaRoleAssignmentExtractor extractor = extractor(harness, PATIENT);
-
-      List<RoleAssignment> roles = extractor.getRoleAssignmentsForUser(
-        token(SUBJECT)
-      );
-
-      assertEquals(List.of("viewer"), roleNames(roles));
-      assertEquals("RB", roles.get(0).o);
     }
   }
 

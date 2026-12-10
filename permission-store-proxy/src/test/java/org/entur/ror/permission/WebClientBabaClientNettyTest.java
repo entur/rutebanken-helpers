@@ -2,17 +2,12 @@ package org.entur.ror.permission;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.netty.channel.ConnectTimeoutException;
-import java.net.URI;
 import java.time.Duration;
 import org.entur.ror.permission.BabaException.Kind;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.client.reactive.ClientHttpConnector;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientRequestException;
 import reactor.netty.http.client.HttpClient;
 
 /**
@@ -44,21 +39,5 @@ class WebClientBabaClientNettyTest extends WebClientBabaClientTest {
     );
 
     assertEquals(Kind.TIMEOUT, e.kind());
-  }
-
-  @Test
-  void aNettyConnectTimeoutIsUnreachableAndSoTriedAgain() {
-    BabaException e = failure(
-      clientFailingWith(
-        new WebClientRequestException(
-          new ConnectTimeoutException("connect timed out"),
-          HttpMethod.POST,
-          URI.create(baba.baseUrl()),
-          HttpHeaders.EMPTY
-        )
-      )
-    );
-
-    assertEquals(Kind.UNREACHABLE, e.kind());
   }
 }

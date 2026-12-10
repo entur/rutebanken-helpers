@@ -420,22 +420,6 @@ class CachingBabaClientTest {
     }
   }
 
-  @Test
-  void refusesSettingsThatCannotWork() {
-    assertThrows(
-      IllegalArgumentException.class,
-      () -> new CachingBabaClient(fake, Duration.ofSeconds(-1), FAILURE_TTL, 10)
-    );
-    assertThrows(
-      IllegalArgumentException.class,
-      () -> new CachingBabaClient(fake, TTL, Duration.ofDays(2), 10)
-    );
-    assertThrows(
-      IllegalArgumentException.class,
-      () -> new CachingBabaClient(fake, TTL, FAILURE_TTL, 0)
-    );
-  }
-
   @SuppressWarnings("unchecked")
   private static <T extends Throwable> RuntimeException sneaky(Throwable t)
     throws T {

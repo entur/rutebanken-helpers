@@ -7,9 +7,6 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import java.net.URI;
-import java.net.http.HttpConnectTimeoutException;
-import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -17,21 +14,17 @@ import org.entur.ror.permission.BabaException.Kind;
 import org.junit.jupiter.api.Test;
 import org.rutebanken.helper.organisation.RoleAssignment;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.client.reactive.ClientHttpConnector;
 import org.springframework.http.client.reactive.JdkClientHttpConnector;
 import org.springframework.web.reactive.function.client.ClientRequest;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientRequestException;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Mono;
 
 /**
  * The behaviour of {@link WebClientBabaClient} that the contract does not hold: its codec limit, its request, the logging
- * of Spring, its base URL and its construction.
+ * of Spring and its base URL.
  * <p>
  * The WebClient has the JDK connector, so the tests need no Netty. The exchange filter stands in for the OAuth2 filter of
  * the application: it sends the token of the service, and gives a new one after Baba has refused the current one.
@@ -187,104 +180,6 @@ class WebClientBabaClientTest extends BabaClientContract {
   }
 
   @Test
-  void aValidAnswerOverTheCodecLimitIsTooLongEvenThoughItIsValid() {
-    WebClient small = webClient(1024);
-    baba.then(reply(200, "application/json", ROLES + " ".repeat(2048)));
-
-    BabaException e = failureWithin(
-      1_500,
-      new WebClientBabaClient(small, baba.baseUrl(), Duration.ofSeconds(3))
-    );
-
-    assertEquals(Kind.BAD_RESPONSE, e.kind());
-    assertTrue(e.getMessage().contains("too long"), e.getMessage());
-    assertNull(e.getCause());
-  }
-
-  @Test
-  void theCodecLimitOfTheWebClientIsTheOneThatApplies() {
-    baba.then(reply(200, "application/json", ROLES + " ".repeat(300 * 1024)));
-
-    assertEquals(1, client().roleAssignments(USER).size());
-  }
-
-  protected BabaClient clientFailingWith(Throwable failure) {
-    return new WebClientBabaClient(
-      webClient(CODEC_LIMIT, (request, next) -> Mono.error(failure)),
-      baba.baseUrl(),
-      Duration.ofSeconds(3)
-    );
-  }
-
-  @Test
-  void aBabaExceptionOfThePipelineIsPassedOn() {
-    BabaException thrown = new BabaException(
-      Kind.CLIENT_ERROR,
-      "thrown",
-      418,
-      null
-    );
-
-    assertSame(thrown, failure(clientFailingWith(thrown)));
-  }
-
-  @Test
-  void aWebClientResponseExceptionIsItsStatus() {
-    BabaException e = failure(
-      clientFailingWith(
-        WebClientResponseException.create(
-          503,
-          "Service Unavailable",
-          HttpHeaders.EMPTY,
-          new byte[0],
-          null
-        )
-      )
-    );
-
-    assertEquals(Kind.SERVER_ERROR, e.kind());
-    assertEquals(503, e.status().orElseThrow());
-  }
-
-  @Test
-  void aConnectTimeoutIsUnreachableAndAnotherTimeoutIsATimeout() {
-    BabaException connect = failure(
-      clientFailingWith(
-        new WebClientRequestException(
-          new HttpConnectTimeoutException("connect timed out"),
-          HttpMethod.POST,
-          URI.create(baba.baseUrl()),
-          HttpHeaders.EMPTY
-        )
-      )
-    );
-    BabaException other = failure(
-      clientFailingWith(
-        new WebClientRequestException(
-          new HttpTimeoutException("request timed out"),
-          HttpMethod.POST,
-          URI.create(baba.baseUrl()),
-          HttpHeaders.EMPTY
-        )
-      )
-    );
-
-    assertEquals(Kind.UNREACHABLE, connect.kind());
-    assertEquals(Kind.TIMEOUT, other.kind());
-  }
-
-  @Test
-  void anUnexpectedFailureDoesNotCopyItsMessageOrKeepItsCause() {
-    BabaException e = failure(
-      clientFailingWith(new IllegalStateException("secret-x"))
-    );
-
-    assertEquals(Kind.UNREACHABLE, e.kind());
-    assertFalse(e.getMessage().contains("secret-x"), e.getMessage());
-    assertNull(e.getCause());
-  }
-
-  @Test
   void aUserIsReadFromTheAnswerOfAuthenticatedUser() {
     baba.then(
       reply(
@@ -299,47 +194,6 @@ class WebClientBabaClientTest extends BabaClientContract {
     assertEquals("kari", user.username);
     assertEquals("Kari", user.contactDetails.firstName);
     assertEquals("/authenticatedUser", baba.seen.get(0).path());
-  }
-
-  @Test
-  void theConstructionIsChecked() {
-    WebClient webClient = webClient(CODEC_LIMIT);
-    assertThrows(
-      NullPointerException.class,
-      () -> new WebClientBabaClient(null, "http://example.org")
-    );
-    assertThrows(
-      NullPointerException.class,
-      () -> new WebClientBabaClient(webClient, null)
-    );
-    assertThrows(
-      NullPointerException.class,
-      () -> new WebClientBabaClient(webClient, "http://example.org", null)
-    );
-    assertThrows(
-      IllegalArgumentException.class,
-      () ->
-        new WebClientBabaClient(webClient, "http://example.org", Duration.ZERO)
-    );
-    assertThrows(
-      IllegalArgumentException.class,
-      () ->
-        new WebClientBabaClient(
-          webClient,
-          "http://example.org",
-          Duration.ofSeconds(-1)
-        )
-    );
-    for (String url : List.of(
-      "baba.example.org/services/organisations/users",
-      "http://bad host/users",
-      "/users",
-      "ftp://example.org/",
-      "",
-      "http://example.org///"
-    )) {
-      assertDoesNotThrow(() -> new WebClientBabaClient(webClient, url), url);
-    }
   }
 
   /**

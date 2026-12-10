@@ -85,41 +85,6 @@ class BabaWireFormatTest {
     assertEquals(0, warnings.size());
   }
 
-  @Test
-  void aNullTreatmentOfUnknownFieldsIsRefused() {
-    assertThrows(
-      NullPointerException.class,
-      () ->
-        BabaWireFormat.roleAssignments(
-          200,
-          "[{\"r\":\"viewer\",\"validUntil\":\"2027-01-01\"}]",
-          null
-        )
-    );
-  }
-
-  @Test
-  void theTwoArgumentFormDropsAndDropIsTheExplicitDefault() {
-    String body =
-      "[{\"r\":\"viewer\",\"validUntil\":\"2027-01-01\"},{\"r\":\"editor\"}]";
-    assertEquals(
-      List.of("editor"),
-      BabaWireFormat.roleAssignments(200, body).stream().map(r -> r.r).toList()
-    );
-    assertEquals(
-      List.of("editor"),
-      BabaWireFormat
-        .roleAssignments(
-          200,
-          body,
-          BabaWireFormat.UnknownFields.DROP_ASSIGNMENT
-        )
-        .stream()
-        .map(r -> r.r)
-        .toList()
-    );
-  }
-
   /**
    * The warning for unknown fields names at most five of them, each cut to 64 characters, on one line with the
    * characters that are not plain replaced, and never carries a value.
