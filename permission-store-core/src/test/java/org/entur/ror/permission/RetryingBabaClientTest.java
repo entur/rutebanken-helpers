@@ -1,0 +1,193 @@
+package org.entur.ror.permission;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.Queue;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.rutebanken.helper.organisation.RoleAssignment;
+
+class RetryingBabaClientTest {
+
+  private static final AuthenticatedUser USER =
+    new AuthenticatedUser.AuthenticatedUserBuilder()
+      .withSubject("s1")
+      .withIssuer("https://example.org/")
+      .build();
+
+  private static BabaException failure(BabaException.Kind kind) {
+    return new BabaException(kind, "failed: " + kind);
+  }
+
+  /** Answers what was queued: a failure is thrown, a role name is answered. Counts the calls. */
+  private static class ScriptedClient implements BabaClient {
+
+    final Queue<Object> script = new ArrayDeque<>();
+    int calls;
+
+    ScriptedClient(Object... outcomes) {
+      script.addAll(List.of(outcomes));
+    }
+
+    private Object next() {
+      calls++;
+      Object outcome = script.remove();
+      if (outcome instanceof RuntimeException e) {
+        throw e;
+      }
+      return outcome;
+    }
+
+    @Override
+    public List<RoleAssignment> roleAssignments(AuthenticatedUser user) {
+      RoleAssignment roleAssignment = new RoleAssignment();
+      roleAssignment.r = (String) next();
+      return List.of(roleAssignment);
+    }
+
+    @Override
+    public BabaUser user(AuthenticatedUser user) {
+      BabaUser babaUser = new BabaUser();
+      babaUser.username = (String) next();
+      return babaUser;
+    }
+  }
+
+  /** The role name of the answer, when the retrying client makes at most {@code attempts} attempts. */
+  private static String answerAfter(ScriptedClient scripted, int attempts) {
+    return new RetryingBabaClient(scripted, attempts)
+      .roleAssignments(USER)
+      .get(0)
+      .r;
+  }
+
+  /** The failure thrown, when the retrying client makes at most {@code attempts} attempts. */
+  private static BabaException failureAfter(
+    ScriptedClient scripted,
+    int attempts
+  ) {
+    return assertThrows(
+      BabaException.class,
+      () -> new RetryingBabaClient(scripted, attempts).roleAssignments(USER)
+    );
+  }
+
+  @AfterEach
+  void clearInterrupt() {
+    Thread.interrupted();
+  }
+
+  @Test
+  void aServerErrorIsTriedAgain() {
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.SERVER_ERROR),
+      "viewer"
+    );
+    assertEquals("viewer", answerAfter(scripted, 2));
+    assertEquals(2, scripted.calls);
+  }
+
+  @Test
+  void anUnreachableBabaIsTriedAgain() {
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNREACHABLE),
+      failure(BabaException.Kind.SERVER_ERROR),
+      "viewer"
+    );
+    assertEquals("viewer", answerAfter(scripted, 3));
+    assertEquals(3, scripted.calls);
+  }
+
+  @Test
+  void aTimeoutIsNotTriedAgain() {
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.TIMEOUT),
+      "viewer"
+    );
+    BabaException e = failureAfter(scripted, 3);
+    assertEquals(BabaException.Kind.TIMEOUT, e.kind());
+    assertEquals(1, scripted.calls);
+  }
+
+  @Test
+  void theLastFailureIsThrownWhenTheAttemptsAreUsedUp() {
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNREACHABLE),
+      failure(BabaException.Kind.SERVER_ERROR)
+    );
+    BabaException e = failureAfter(scripted, 2);
+    assertEquals(BabaException.Kind.SERVER_ERROR, e.kind());
+    assertEquals(2, scripted.calls);
+  }
+
+  @Test
+  void aRefusedTokenIsTriedOnceMoreAndThatDoesNotUseUpAnAttempt() {
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNAUTHORIZED),
+      "viewer"
+    );
+    assertEquals("viewer", answerAfter(scripted, 1));
+    assertEquals(2, scripted.calls);
+  }
+
+  @Test
+  void aSecondRefusalIsThrown() {
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.UNAUTHORIZED),
+      failure(BabaException.Kind.UNAUTHORIZED)
+    );
+    BabaException e = failureAfter(scripted, 3);
+    assertEquals(BabaException.Kind.UNAUTHORIZED, e.kind());
+    assertEquals(2, scripted.calls);
+  }
+
+  @Test
+  void otherFailuresAreNotTriedAgain() {
+    for (BabaException.Kind kind : List.of(
+      BabaException.Kind.CLIENT_ERROR,
+      BabaException.Kind.BAD_RESPONSE
+    )) {
+      ScriptedClient scripted = new ScriptedClient(failure(kind));
+      BabaException e = failureAfter(scripted, 3);
+      assertEquals(kind, e.kind());
+      assertEquals(1, scripted.calls);
+    }
+  }
+
+  @Test
+  void usersAreTriedAgainToo() {
+    ScriptedClient scripted = new ScriptedClient(
+      failure(BabaException.Kind.SERVER_ERROR),
+      "kari"
+    );
+    assertEquals(
+      "kari",
+      new RetryingBabaClient(scripted, 2).user(USER).username
+    );
+    assertEquals(2, scripted.calls);
+  }
+
+  @Test
+  void anInterruptedThreadIsNotTriedAgain() {
+    for (BabaException.Kind kind : List.of(
+      BabaException.Kind.TIMEOUT,
+      BabaException.Kind.UNREACHABLE,
+      BabaException.Kind.SERVER_ERROR,
+      BabaException.Kind.UNAUTHORIZED
+    )) {
+      ScriptedClient scripted = new ScriptedClient(failure(kind), "viewer") {
+        @Override
+        public List<RoleAssignment> roleAssignments(AuthenticatedUser user) {
+          Thread.currentThread().interrupt();
+          return super.roleAssignments(user);
+        }
+      };
+      BabaException e = failureAfter(scripted, 3);
+      assertEquals(kind, e.kind());
+      assertEquals(1, scripted.calls, kind.toString());
+      assertTrue(Thread.interrupted(), "the flag is kept: " + kind);
+    }
+  }
+}
