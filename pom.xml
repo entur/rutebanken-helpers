@@ -59,6 +59,7 @@
         <module>oauth2</module>
         <module>permission-store-core</module>
         <module>permission-store-proxy</module>
+        <module>permission-store-restclient</module>
         <module>stopplace-changelog</module>
         <module>stopplace-changelog-starter</module>
     </modules>
