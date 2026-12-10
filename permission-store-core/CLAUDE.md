@@ -7,11 +7,10 @@ Transport-free part of the Baba integration. Package `org.entur.ror.permission` 
 
 ## Key components
 
-- `BabaClient`, `BabaException`: the transport interface and the kinds of failure. A transport does one request, bounds its own wait (the body included) and owns its token; on a 401 it drops the token and throws `UNAUTHORIZED`.
-- `RetryingBabaClient`: the retry policy. Server error and unreachable are tried again up to N calls in all (a timeout is not: it has used the whole wait); `UNAUTHORIZED` is tried once more without using up an attempt; an interrupted thread is never tried again.
-- `CachingBabaClient`: shared lookup and failure cache over Caffeine's `AsyncCache`. The Baba call is made outside the cache's lock, so a slow call holds up only callers that ask about the same user. A bug (not a `BabaException`) is not kept.
-- The module publishes a test-jar with `BabaClientContract`, the behaviour tests that every `BabaClient` adapter extends (`<type>test-jar</type>`, test scope).
-- `BabaWireFormat`: request body and reading of the answers. Role assignments are read strictly (a wrong scalar type, a duplicated field, text after the answer or a single object is `BAD_RESPONSE`); a user's scalars are coerced, but a duplicated field or text after the answer is `BAD_RESPONSE`. Logs field names only, never values.
-- Both adapters run `BabaClientContract`: `RestClientBabaClientTest` (restclient) and `WebClientBabaClientTest` (proxy).
-- `ClientBaba*Extractor`: `RoleAssignmentExtractor` and `UserInfoExtractor` over a `BabaClient`.
-- `BabaClients`: `standard(transport)` is `Caching(Retrying(transport, 2), 10 s, 2 s, 10_000)`; `DEFAULT_TIMEOUT` (12 s) and `withoutTrailingSlashes` are used by both adapters. `BabaException.forStatus` maps a status that is not a success to a kind, for both adapters: an adapter must not map statuses itself.
+Each class's Javadoc says what it does; README.md has the behaviour for users. What to keep in mind:
+
+- `BabaClient`, `BabaException`: a transport does one request, bounds its own wait (the body included) and owns its token; on a 401 it drops the token and throws `UNAUTHORIZED`. An adapter must not map statuses itself: use `BabaException.forStatus`.
+- `RetryingBabaClient` and `CachingBabaClient` compose over any transport: use `BabaClients.standard(transport)`. `CachingBabaClient` makes the Baba call outside Caffeine's lock; keep it that way.
+- `BabaWireFormat` reads the answers (`BabaAnswer` is what an adapter hands over). It logs field names only, never values.
+- `Causes` walks a cause chain; the adapters use it to tell a timeout from a refused connection.
+- The module publishes a test-jar with `BabaClientContract`, which every adapter's test extends (`<type>test-jar</type>`, test scope).

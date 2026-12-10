@@ -152,9 +152,7 @@ The codebase includes several `TODO Permission Store migration` comments indicat
 
 ## Testing
 
-`WebClientBabaClientTest` runs the core's `BabaClientContract` on the WebClient adapter and adds its own cases: the codec limit, the request, the logging, the relative uri and the mapping of the exceptions of the pipeline. `WebClientBabaClientNettyTest` runs the same on Reactor Netty.
-
-`RemoteBabaExtractorsTest` checks that the `Remote*` extractors are wired to the adapter and to `BabaClients.standard`, through a real WebClient against `StubBaba` (core test-jar): a burst is one request, on the path of each question. What the parts do is tested in the contract, in `WebClientBabaClientTest` and in the core's own tests. `AuthenticatedUser` is tested in `permission-store-core`.
+`WebClientBabaClientTest` and `WebClientBabaClientNettyTest` (Reactor Netty) run core's `BabaClientContract` on the WebClient adapter; `WebClientFailuresTest` covers the mapping of exceptions without a socket; `RemoteBabaExtractorsTest` checks that the `Remote*` extractors are wired to the adapter and to `BabaClients.standard`. What each part does is tested in the contract and in core's own tests.
 
 ## License
 
@@ -167,13 +165,9 @@ Licensed under EUPL v1.2 - See pom.xml for details.
 
 ## WebClientBabaClient
 
-- `WebClientBabaClient` is a `BabaClient` on a caller's `WebClient`. The `Remote*` extractors are built on it, composed with `BabaClients.standard` (core); the public constructors of the extractors keep their signatures.
-- The status decides the kind before the body is read. An error body is cancelled (subscribed and disposed), not drained with `releaseBody()`: `exchangeToMono` drains an unread body before it propagates an error, so a stalled 401/403/503 body would hold the error until the timeout. `aRefusalIsUnauthorizedEvenWhenTheBodyStalls` and its siblings keep this true.
-- An answer is read with `DataBufferUtils.join` under the codecs' `maxInMemorySize` (the byte-array decoder of `strategies()`, Spring's 256 KiB if there is none). It is not read with `bodyToMono`: that parses the Content-Type header, so `garbage` fails, and the body text must not reach Spring's decoder logging.
-- `roleAssignments` uses `BabaWireFormat.UnknownFields.IGNORE` (lenient, as the `Remote*` extractors read them: Spring's Jackson decoder ignores unknown properties). `user` reads through `BabaWireFormat.user`: scalars are coerced as Jackson does by default, and a field given twice is `BAD_RESPONSE`.
-- The `uri` is expanded with `.uri(baseUrl, builder -> builder.path(path).build())`, so a relative uri (such as `/users`) resolves against the WebClient's base URL. Trailing slashes are dropped. Nothing is checked at construction. `WebClientBabaClientTest.aRelativeUriResolvesAgainstTheBaseUrlOfTheWebClient` pins it.
-- The request body is sent as bytes so Spring does not log the claims at DEBUG. `WebClientBabaClientTest.theBodyOfTheRequestIsNotLoggedAtDebug` checks it with `org.springframework` at DEBUG and requires a DEBUG line to be captured.
-- Timeouts: `.timeout(timeout)` covers the filter (the token), the connect, the headers and the body. `block()` throws the `java.util.concurrent.TimeoutException` wrapped in a Reactor exception, so the cause chain is searched, not the top-level type. A `WebClientRequestException` is `UNREACHABLE` if its chain has a `ConnectException` or an `HttpConnectTimeoutException` (a connect that failed or was too slow). Otherwise it is `TIMEOUT` if its chain has a timeout: a `TimeoutException`, `SocketTimeoutException`, `HttpTimeoutException`, or a cause whose class name ends in `TimeoutException` (Netty's read timeout, matched by name so that main code needs no Netty class).
-- Interrupts: `block()` throws a Reactor exception with an `InterruptedException` cause. The adapter maps it to `UNREACHABLE` and sets the flag again if it is not set. With Reactor 3.8.8, on JDK 17.0.13 and 25, the flag was already set when the exception was caught, so the adapter's own `interrupt()` is not exercised by the contract.
-- No `io.netty` or `reactor.netty` class may be referenced in this module: the caller provides the connector. Check with `grep -rn netty permission-store-proxy/src/main`.
-- The contract test (`WebClientBabaClientTest extends BabaClientContract`, from the core's test-jar) uses an exchange filter that rotates the token after a 401, so the Authorization header of each request is checked. `WebClientBabaClientNettyTest` runs the same cases on `ReactorClientHttpConnector` (test scope `reactor-netty-http`), and adds a Netty read timeout (TIMEOUT) and a Netty connect timeout (UNREACHABLE).
+The Javadoc of `WebClientBabaClient` says what it does. These are the rules that a change can break without a test noticing:
+
+- An error body is cancelled (subscribed and disposed), not drained with `releaseBody()`: `exchangeToMono` drains an unread body before it propagates an error, so a stalled 401/403/503 body would hold the error until the timeout.
+- An answer is read with `DataBufferUtils.join`, not `bodyToMono`: that parses the Content-Type header, and the body text must not reach Spring's decoder logging. The request body is sent as bytes for the same reason.
+- No `io.netty` or `reactor.netty` class may be referenced in this module's main code: the caller provides the connector. A connector's read timeout is therefore matched by its class name in `WebClientFailures`. Check with `grep -rn netty permission-store-proxy/src/main`.
+- `block()` wraps what the pipeline throws in a Reactor exception, so `WebClientFailures` searches the cause chain, not the top-level type.
