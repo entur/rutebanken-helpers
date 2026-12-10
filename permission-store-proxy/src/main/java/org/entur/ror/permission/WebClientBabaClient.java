@@ -53,7 +53,6 @@ import reactor.core.publisher.Mono;
  */
 public class WebClientBabaClient implements BabaClient {
 
-  private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(12);
   private static final int MAX_CAUSE_DEPTH = 20;
   private static final int DEFAULT_MAX_IN_MEMORY_SIZE = 256 * 1024;
 
@@ -62,7 +61,7 @@ public class WebClientBabaClient implements BabaClient {
   private final Duration timeout;
 
   public WebClientBabaClient(WebClient webClient, String uri) {
-    this(webClient, uri, DEFAULT_TIMEOUT);
+    this(webClient, uri, BabaClients.DEFAULT_TIMEOUT);
   }
 
   public WebClientBabaClient(
@@ -71,16 +70,8 @@ public class WebClientBabaClient implements BabaClient {
     Duration timeout
   ) {
     this.webClient = webClient;
-    this.baseUrl = withoutTrailingSlashes(uri);
+    this.baseUrl = BabaClients.withoutTrailingSlashes(uri);
     this.timeout = timeout;
-  }
-
-  private static String withoutTrailingSlashes(String url) {
-    int end = url.length();
-    while (end > 0 && url.charAt(end - 1) == '/') {
-      end--;
-    }
-    return url.substring(0, end);
   }
 
   @Override
@@ -149,7 +140,7 @@ public class WebClientBabaClient implements BabaClient {
         .body(BodyExtractors.toDataBuffers())
         .subscribe(DataBufferUtils::release);
       cancelled.dispose();
-      return Mono.error(statusFailure(status));
+      return Mono.error(BabaException.forStatus(status));
     }
     return DataBufferUtils
       .join(response.body(BodyExtractors.toDataBuffers()), codecLimit(response))
@@ -183,39 +174,6 @@ public class WebClientBabaClient implements BabaClient {
       }
     }
     return DEFAULT_MAX_IN_MEMORY_SIZE;
-  }
-
-  private static BabaException statusFailure(int status) {
-    if (status == 401) {
-      return new BabaException(
-        Kind.UNAUTHORIZED,
-        "Baba answered 401",
-        401,
-        null
-      );
-    }
-    if (status >= 500 && status < 600) {
-      return new BabaException(
-        Kind.SERVER_ERROR,
-        "Baba answered " + status,
-        status,
-        null
-      );
-    }
-    if (status >= 400 && status < 500) {
-      return new BabaException(
-        Kind.CLIENT_ERROR,
-        "Baba answered " + status,
-        status,
-        null
-      );
-    }
-    return new BabaException(
-      Kind.BAD_RESPONSE,
-      "Baba answered " + status,
-      status,
-      null
-    );
   }
 
   /**

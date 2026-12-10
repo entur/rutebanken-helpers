@@ -5,7 +5,7 @@ A Baba client on Spring's `RestClient` (`spring-web`): no webflux, Reactor, Nett
 ```java
 BabaTokenSupplier tokens = new MyTokenSupplier(); // the token of this service for calling Baba, and how to drop a refused one
 BabaClient transport = new RestClientBabaClient("https://baba.example.org/services/organisations/users", tokens);
-BabaClient baba = new CachingBabaClient(new RetryingBabaClient(transport, 2), Duration.ofSeconds(10), Duration.ofSeconds(2), 10_000);
+BabaClient baba = BabaClients.standard(transport); // Caching(Retrying(transport, 2)), from the core
 
 RoleAssignmentExtractor roles = new ClientBabaRoleAssignmentExtractor(baba);
 UserInfoExtractor names = new ClientBabaUserInfoExtractor(baba);

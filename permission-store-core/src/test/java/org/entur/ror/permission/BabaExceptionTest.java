@@ -29,4 +29,23 @@ class BabaExceptionTest {
     );
     assertTrue(e.status().isEmpty());
   }
+
+  @Test
+  void aStatusThatIsNotASuccessHasAKind() {
+    assertForStatus(BabaException.Kind.UNAUTHORIZED, 401);
+    assertForStatus(BabaException.Kind.CLIENT_ERROR, 400);
+    assertForStatus(BabaException.Kind.CLIENT_ERROR, 403);
+    assertForStatus(BabaException.Kind.CLIENT_ERROR, 499);
+    assertForStatus(BabaException.Kind.SERVER_ERROR, 500);
+    assertForStatus(BabaException.Kind.SERVER_ERROR, 599);
+    assertForStatus(BabaException.Kind.BAD_RESPONSE, 302);
+    assertForStatus(BabaException.Kind.BAD_RESPONSE, 600);
+  }
+
+  private static void assertForStatus(BabaException.Kind kind, int status) {
+    BabaException e = BabaException.forStatus(status);
+    assertEquals(kind, e.kind(), "status " + status);
+    assertEquals(status, e.status().orElseThrow());
+    assertEquals("Baba answered " + status, e.getMessage());
+  }
 }

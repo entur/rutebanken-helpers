@@ -14,4 +14,4 @@ Transport-free part of the Baba integration. Package `org.entur.ror.permission` 
 - `BabaWireFormat`: request body and reading of the answers. Role assignments are read strictly (a wrong scalar type, a duplicated field, text after the answer or a single object is `BAD_RESPONSE`); a user's scalars are coerced, but a duplicated field or text after the answer is `BAD_RESPONSE`. Logs field names only, never values.
 - Both adapters run `BabaClientContract`: `RestClientBabaClientTest` (restclient) and `WebClientBabaClientTest` (proxy).
 - `ClientBaba*Extractor`: `RoleAssignmentExtractor` and `UserInfoExtractor` over a `BabaClient`.
-- Compose as `Caching(Retrying(transport))`.
+- `BabaClients`: `standard(transport)` is `Caching(Retrying(transport, 2), 10 s, 2 s, 10_000)`; `DEFAULT_TIMEOUT` (12 s) and `withoutTrailingSlashes` are used by both adapters. `BabaException.forStatus` maps a status that is not a success to a kind, for both adapters: an adapter must not map statuses itself.

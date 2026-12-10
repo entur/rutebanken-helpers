@@ -20,7 +20,7 @@ public class RemoteBabaUserInfoExtractor extends ClientBabaUserInfoExtractor {
    * @param uri       the URI to the REST service.
    */
   public RemoteBabaUserInfoExtractor(WebClient webClient, String uri) {
-    this(webClient, uri, RemoteBabaClients.DEFAULT_TIMEOUT);
+    this(webClient, uri, BabaClients.DEFAULT_TIMEOUT);
   }
 
   RemoteBabaUserInfoExtractor(
@@ -28,6 +28,8 @@ public class RemoteBabaUserInfoExtractor extends ClientBabaUserInfoExtractor {
     String uri,
     Duration timeout
   ) {
-    super(RemoteBabaClients.create(webClient, uri, timeout));
+    super(
+      BabaClients.standard(new WebClientBabaClient(webClient, uri, timeout))
+    );
   }
 }

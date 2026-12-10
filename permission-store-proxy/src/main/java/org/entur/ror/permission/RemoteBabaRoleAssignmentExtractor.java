@@ -21,7 +21,7 @@ public class RemoteBabaRoleAssignmentExtractor
    * @param uri       the URI to the REST service.
    */
   public RemoteBabaRoleAssignmentExtractor(WebClient webclient, String uri) {
-    this(webclient, uri, RemoteBabaClients.DEFAULT_TIMEOUT);
+    this(webclient, uri, BabaClients.DEFAULT_TIMEOUT);
   }
 
   RemoteBabaRoleAssignmentExtractor(
@@ -29,6 +29,8 @@ public class RemoteBabaRoleAssignmentExtractor
     String uri,
     Duration timeout
   ) {
-    super(RemoteBabaClients.create(webclient, uri, timeout));
+    super(
+      BabaClients.standard(new WebClientBabaClient(webclient, uri, timeout))
+    );
   }
 }

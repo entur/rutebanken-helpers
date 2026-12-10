@@ -41,6 +41,24 @@ public class BabaException extends RuntimeException {
     this.status = status;
   }
 
+  /**
+   * The failure for a status that is not a success: 401 is {@link Kind#UNAUTHORIZED}, any other 4xx
+   * {@link Kind#CLIENT_ERROR}, a 5xx {@link Kind#SERVER_ERROR}, and any other status {@link Kind#BAD_RESPONSE}.
+   */
+  public static BabaException forStatus(int status) {
+    Kind kind;
+    if (status == 401) {
+      kind = Kind.UNAUTHORIZED;
+    } else if (status >= 500 && status < 600) {
+      kind = Kind.SERVER_ERROR;
+    } else if (status >= 400 && status < 500) {
+      kind = Kind.CLIENT_ERROR;
+    } else {
+      kind = Kind.BAD_RESPONSE;
+    }
+    return new BabaException(kind, "Baba answered " + status, status, null);
+  }
+
   public Kind kind() {
     return kind;
   }

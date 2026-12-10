@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.entur.ror.permission.AuthenticatedUser;
 import org.entur.ror.permission.BabaClient;
+import org.entur.ror.permission.BabaClients;
 import org.entur.ror.permission.BabaException;
 import org.entur.ror.permission.BabaException.Kind;
 import org.entur.ror.permission.BabaUser;
@@ -69,7 +70,7 @@ public class RestClientBabaClient implements BabaClient {
   private final RestClient restClient;
 
   public RestClientBabaClient(String baseUrl, BabaTokenSupplier tokens) {
-    this(baseUrl, tokens, Duration.ofSeconds(12));
+    this(baseUrl, tokens, BabaClients.DEFAULT_TIMEOUT);
   }
 
   public RestClientBabaClient(
@@ -77,7 +78,7 @@ public class RestClientBabaClient implements BabaClient {
     BabaTokenSupplier tokens,
     Duration timeout
   ) {
-    this.baseUrl = withoutTrailingSlashes(baseUrl);
+    this.baseUrl = BabaClients.withoutTrailingSlashes(baseUrl);
     this.tokens = tokens;
     this.timeout = timeout;
     JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
@@ -86,14 +87,6 @@ public class RestClientBabaClient implements BabaClient {
     // not the bound of a call, which is the wait of the caller: this ends the worker that the caller has given up
     factory.setReadTimeout(timeout.plus(BACKSTOP));
     this.restClient = RestClient.builder().requestFactory(factory).build();
-  }
-
-  private static String withoutTrailingSlashes(String url) {
-    int end = url.length();
-    while (end > 0 && url.charAt(end - 1) == '/') {
-      end--;
-    }
-    return url.substring(0, end);
   }
 
   @Override
@@ -188,35 +181,8 @@ public class RestClientBabaClient implements BabaClient {
           null
         );
       }
-      throw new BabaException(
-        Kind.UNAUTHORIZED,
-        "Baba answered 401",
-        401,
-        null
-      );
     }
-    if (status >= 500 && status < 600) {
-      throw new BabaException(
-        Kind.SERVER_ERROR,
-        "Baba answered " + status,
-        status,
-        null
-      );
-    }
-    if (status >= 400 && status < 500) {
-      throw new BabaException(
-        Kind.CLIENT_ERROR,
-        "Baba answered " + status,
-        status,
-        null
-      );
-    }
-    throw new BabaException(
-      Kind.BAD_RESPONSE,
-      "Baba answered " + status,
-      status,
-      null
-    );
+    throw BabaException.forStatus(status);
   }
 
   private Answer send(String path, String token, String body) {
