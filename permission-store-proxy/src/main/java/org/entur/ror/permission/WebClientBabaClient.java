@@ -1,20 +1,13 @@
 package org.entur.ror.permission;
 
-import java.io.IOException;
-import java.net.ConnectException;
-import java.net.SocketTimeoutException;
-import java.net.http.HttpConnectTimeoutException;
-import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import org.entur.ror.permission.BabaException.Kind;
 import org.rutebanken.helper.organisation.RoleAssignment;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.codec.AbstractDataBufferDecoder;
-import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -23,8 +16,6 @@ import org.springframework.http.codec.HttpMessageReader;
 import org.springframework.web.reactive.function.BodyExtractors;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientRequestException;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
 
@@ -53,7 +44,6 @@ import reactor.core.publisher.Mono;
  */
 public class WebClientBabaClient implements BabaClient {
 
-  private static final int MAX_CAUSE_DEPTH = 20;
   private static final int DEFAULT_MAX_IN_MEMORY_SIZE = 256 * 1024;
 
   private final WebClient webClient;
@@ -97,12 +87,10 @@ public class WebClientBabaClient implements BabaClient {
     );
   }
 
-  private record Answer(int status, String body) {}
-
   private <T> T ask(
     String path,
     AuthenticatedUser user,
-    Function<Answer, T> parse
+    Function<BabaAnswer, T> parse
   ) {
     byte[] body = BabaWireFormat
       .requestBody(user)
@@ -122,7 +110,7 @@ public class WebClientBabaClient implements BabaClient {
       }
       return result;
     } catch (RuntimeException e) {
-      throw failure(e);
+      throw WebClientFailures.of(e);
     }
   }
 
@@ -132,7 +120,7 @@ public class WebClientBabaClient implements BabaClient {
    * hold the error until the timeout. The body of an answer is read as bytes, so that Spring never parses the
    * Content-Type header and never logs the text of the body.
    */
-  private static Mono<Answer> answer(ClientResponse response) {
+  private static Mono<BabaAnswer> answer(ClientResponse response) {
     HttpStatusCode code = response.statusCode();
     int status = code.value();
     if (!code.is2xxSuccessful()) {
@@ -148,12 +136,15 @@ public class WebClientBabaClient implements BabaClient {
         try {
           byte[] bytes = new byte[buffer.readableByteCount()];
           buffer.read(bytes);
-          return new Answer(status, new String(bytes, StandardCharsets.UTF_8));
+          return new BabaAnswer(
+            status,
+            new String(bytes, StandardCharsets.UTF_8)
+          );
         } finally {
           DataBufferUtils.release(buffer);
         }
       })
-      .defaultIfEmpty(new Answer(status, ""));
+      .defaultIfEmpty(new BabaAnswer(status, ""));
   }
 
   /**
@@ -174,126 +165,5 @@ public class WebClientBabaClient implements BabaClient {
       }
     }
     return DEFAULT_MAX_IN_MEMORY_SIZE;
-  }
-
-  /**
-   * Maps what the call threw. A {@link BabaException} passes unchanged. An interrupt of the caller is
-   * {@link Kind#UNREACHABLE} and leaves the flag set. Anything else is classified by its cause chain, and a message of
-   * the original is never copied.
-   */
-  private static BabaException failure(RuntimeException e) {
-    BabaException babaFailure = find(e, BabaException.class);
-    if (babaFailure != null) {
-      return babaFailure;
-    }
-    InterruptedException interrupt = find(e, InterruptedException.class);
-    if (interrupt != null) {
-      if (!Thread.currentThread().isInterrupted()) {
-        Thread.currentThread().interrupt();
-      }
-      return new BabaException(
-        Kind.UNREACHABLE,
-        "interrupted while waiting for Baba",
-        interrupt
-      );
-    }
-    if (find(e, DataBufferLimitException.class) != null) {
-      return new BabaException(Kind.BAD_RESPONSE, "Baba's answer is too long");
-    }
-    WebClientRequestException request = find(
-      e,
-      WebClientRequestException.class
-    );
-    if (request != null) {
-      return requestFailure(request);
-    }
-    if (find(e, TimeoutException.class) != null) {
-      return new BabaException(Kind.TIMEOUT, "Baba did not answer in time");
-    }
-    return new BabaException(
-      Kind.UNREACHABLE,
-      "Baba could not be reached: " + e.getClass().getSimpleName(),
-      safeCause(e)
-    );
-  }
-
-  /**
-   * A failure while the connection is made, a refused connect or a connect that is too slow, is
-   * {@link Kind#UNREACHABLE}, so that it is tried again. Any other timeout in the cause chain is {@link Kind#TIMEOUT}:
-   * a read that waits too long has used the whole wait of the call. The connector's timeouts are matched by name, so
-   * that the classes of a connector are not needed here: a connector's connect timeout is a {@link ConnectException}
-   * (checked first), and its read timeout is named {@code ...TimeoutException}. The rest is {@link Kind#UNREACHABLE}.
-   */
-  private static BabaException requestFailure(
-    WebClientRequestException request
-  ) {
-    if (
-      find(request, ConnectException.class) != null ||
-      find(request, HttpConnectTimeoutException.class) != null
-    ) {
-      return new BabaException(
-        Kind.UNREACHABLE,
-        "Baba could not be reached in time",
-        request
-      );
-    }
-    if (
-      find(request, TimeoutException.class) != null ||
-      find(request, SocketTimeoutException.class) != null ||
-      find(request, HttpTimeoutException.class) != null ||
-      namedTimeout(request)
-    ) {
-      return new BabaException(
-        Kind.TIMEOUT,
-        "Baba did not answer in time",
-        request
-      );
-    }
-    return new BabaException(
-      Kind.UNREACHABLE,
-      "Baba could not be reached: " + request.getClass().getSimpleName(),
-      request
-    );
-  }
-
-  /** A cause whose class name ends in {@code TimeoutException}, such as the read timeout of a connector. */
-  private static boolean namedTimeout(Throwable e) {
-    Throwable t = e;
-    for (int depth = 0; t != null && depth < MAX_CAUSE_DEPTH; depth++) {
-      if (t.getClass().getSimpleName().endsWith("TimeoutException")) {
-        return true;
-      }
-      t = t.getCause();
-    }
-    return false;
-  }
-
-  /**
-   * The cause of an unexpected failure, kept only when it is an I/O failure with no decoding or limit in its chain:
-   * a decoder's exception can carry the body of the answer.
-   */
-  private static Throwable safeCause(Throwable e) {
-    Throwable cause = e.getCause();
-    if (!(cause instanceof IOException)) {
-      return null;
-    }
-    if (
-      find(cause, DataBufferLimitException.class) != null ||
-      find(cause, WebClientResponseException.class) != null
-    ) {
-      return null;
-    }
-    return cause;
-  }
-
-  private static <X extends Throwable> X find(Throwable e, Class<X> type) {
-    Throwable t = e;
-    for (int depth = 0; t != null && depth < MAX_CAUSE_DEPTH; depth++) {
-      if (type.isInstance(t)) {
-        return type.cast(t);
-      }
-      t = t.getCause();
-    }
-    return null;
   }
 }

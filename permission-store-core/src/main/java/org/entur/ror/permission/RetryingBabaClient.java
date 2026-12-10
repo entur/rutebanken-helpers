@@ -20,8 +20,6 @@ import org.rutebanken.helper.organisation.RoleAssignment;
  */
 public final class RetryingBabaClient implements BabaClient {
 
-  private static final int MAX_CAUSE_DEPTH = 10;
-
   private final BabaClient delegate;
   private final int attempts;
 
@@ -77,16 +75,9 @@ public final class RetryingBabaClient implements BabaClient {
   }
 
   private static boolean interrupted(BabaException e) {
-    if (Thread.currentThread().isInterrupted()) {
-      return true;
-    }
-    Throwable cause = e.getCause();
-    for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
-      if (cause instanceof InterruptedException) {
-        return true;
-      }
-      cause = cause.getCause();
-    }
-    return false;
+    return (
+      Thread.currentThread().isInterrupted() ||
+      Causes.find(e, InterruptedException.class) != null
+    );
   }
 }

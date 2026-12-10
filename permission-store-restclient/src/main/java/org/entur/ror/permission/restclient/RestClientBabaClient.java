@@ -17,12 +17,14 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.entur.ror.permission.AuthenticatedUser;
+import org.entur.ror.permission.BabaAnswer;
 import org.entur.ror.permission.BabaClient;
 import org.entur.ror.permission.BabaClients;
 import org.entur.ror.permission.BabaException;
 import org.entur.ror.permission.BabaException.Kind;
 import org.entur.ror.permission.BabaUser;
 import org.entur.ror.permission.BabaWireFormat;
+import org.entur.ror.permission.Causes;
 import org.rutebanken.helper.organisation.RoleAssignment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -61,8 +63,6 @@ public class RestClientBabaClient implements BabaClient {
       thread.setDaemon(true);
       return thread;
     });
-
-  private record Answer(int status, String body) {}
 
   private final String baseUrl;
   private final BabaTokenSupplier tokens;
@@ -110,7 +110,7 @@ public class RestClientBabaClient implements BabaClient {
   private <T> T ask(
     String path,
     AuthenticatedUser user,
-    Function<Answer, T> parse
+    Function<BabaAnswer, T> parse
   ) {
     AtomicBoolean givenUp = new AtomicBoolean();
     Future<T> call = CALLS.submit(() -> call(path, user, parse, givenUp));
@@ -143,7 +143,7 @@ public class RestClientBabaClient implements BabaClient {
   private <T> T call(
     String path,
     AuthenticatedUser user,
-    Function<Answer, T> parse,
+    Function<BabaAnswer, T> parse,
     AtomicBoolean givenUp
   ) {
     String token;
@@ -164,7 +164,7 @@ public class RestClientBabaClient implements BabaClient {
       // the caller has been told, and a supplier may have swallowed the interrupt: send nothing
       throw new BabaException(Kind.UNREACHABLE, "the caller has given up");
     }
-    Answer answer = send(path, token, BabaWireFormat.requestBody(user));
+    BabaAnswer answer = send(path, token, BabaWireFormat.requestBody(user));
     int status = answer.status();
     if (status >= 200 && status < 300) {
       return parse.apply(answer);
@@ -185,7 +185,7 @@ public class RestClientBabaClient implements BabaClient {
     throw BabaException.forStatus(status);
   }
 
-  private Answer send(String path, String token, String body) {
+  private BabaAnswer send(String path, String token, String body) {
     try {
       return exchange(path, token, body);
     } catch (RestClientException e) {
@@ -193,7 +193,7 @@ public class RestClientBabaClient implements BabaClient {
     }
   }
 
-  private Answer exchange(String path, String token, String body) {
+  private BabaAnswer exchange(String path, String token, String body) {
     return restClient
       .post()
       .uri(URI.create(baseUrl + path))
@@ -205,7 +205,7 @@ public class RestClientBabaClient implements BabaClient {
         int status = response.getStatusCode().value();
         if (status < 200 || status >= 300) {
           response.getBody().close();
-          return new Answer(status, "");
+          return new BabaAnswer(status, "");
         }
         byte[] bytes = response.getBody().readNBytes(MAX_BODY_BYTES + 1);
         if (bytes.length > MAX_BODY_BYTES) {
@@ -215,7 +215,10 @@ public class RestClientBabaClient implements BabaClient {
             "Baba's answer is too long"
           );
         }
-        return new Answer(status, new String(bytes, StandardCharsets.UTF_8));
+        return new BabaAnswer(
+          status,
+          new String(bytes, StandardCharsets.UTF_8)
+        );
       });
   }
 
@@ -224,25 +227,18 @@ public class RestClientBabaClient implements BabaClient {
    * timeout of the request may be the cause of the cause.
    */
   static BabaException unreachable(RestClientException e) {
-    for (Throwable t = e; t != null; t = t.getCause()) {
-      if (t instanceof HttpConnectTimeoutException) {
-        return new BabaException(
-          Kind.UNREACHABLE,
-          "Baba could not be reached in time",
-          e
-        );
-      }
+    if (Causes.find(e, HttpConnectTimeoutException.class) != null) {
+      return new BabaException(
+        Kind.UNREACHABLE,
+        "Baba could not be reached in time",
+        e
+      );
     }
-    for (Throwable t = e; t != null; t = t.getCause()) {
-      if (
-        t instanceof HttpTimeoutException || t instanceof SocketTimeoutException
-      ) {
-        return new BabaException(
-          Kind.TIMEOUT,
-          "Baba did not answer in time",
-          e
-        );
-      }
+    if (
+      Causes.find(e, HttpTimeoutException.class) != null ||
+      Causes.find(e, SocketTimeoutException.class) != null
+    ) {
+      return new BabaException(Kind.TIMEOUT, "Baba did not answer in time", e);
     }
     Throwable cause = e.getCause();
     return new BabaException(
