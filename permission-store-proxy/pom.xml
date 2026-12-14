@@ -37,6 +37,11 @@
 
         <dependency>
             <groupId>org.entur.ror.helpers</groupId>
+            <artifactId>permission-store-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.entur.ror.helpers</groupId>
             <artifactId>organisation</artifactId>
             <version>${project.version}</version>
         </dependency>
