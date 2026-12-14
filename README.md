@@ -66,6 +66,22 @@ Replace `MODULE_NAME` with the desired module (e.g., `oauth2`, `organisation`, `
 
 ---
 
+## Releasing
+
+Pushes to `master` only build. To publish a release to Maven Central, open
+[Actions > Release](https://github.com/entur/rutebanken-helpers/actions/workflows/release.yml),
+click **Run workflow** and choose the increment:
+
+| From `1.2.3-SNAPSHOT` | Releases | Next version |
+|---|---|---|
+| `patch` | 1.2.3 | 1.2.4-SNAPSHOT |
+| `minor` (default) | 1.3.0 | 1.3.1-SNAPSHOT |
+| `major` | 2.0.0 | 2.0.1-SNAPSHOT |
+
+The workflow commits both versions to `master` and tags the release. Do not change the version in `pom.xml` by hand.
+
+---
+
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) if present, or open a GitHub issue/PR on [entur/rutebanken-helpers](https://github.com/entur/rutebanken-helpers).
+See [CONTRIBUTING.md](CONTRIBUTING.md).

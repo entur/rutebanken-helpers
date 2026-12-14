@@ -42,7 +42,7 @@ The CI build will fail if formatting is not applied (`-PprettierCheck`).
 
 ## Releases
 
-Releases are published to [Maven Central](https://central.sonatype.com/artifact/org.entur.ror.helpers/helper) automatically when a commit lands on `master`. The version is bumped automatically (minor increment) by the release workflow — you do not need to update the version manually.
+A merge to `master` does not release. A maintainer releases to [Maven Central](https://central.sonatype.com/artifact/org.entur.ror.helpers/helper) by hand, see [Releasing](README.md#releasing). Do not change the version in `pom.xml`.
 
 ## Reporting issues
 
