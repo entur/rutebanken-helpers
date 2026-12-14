@@ -69,7 +69,7 @@ Replace `MODULE_NAME` with the desired module (e.g., `oauth2`, `organisation`, `
 ## Releasing
 
 Pushes to `master` only build. To publish a release to Maven Central, open
-[Actions > Release](https://github.com/entur/rutebanken-helpers/actions/workflows/release.yml),
+[Actions > Release to Maven Central](https://github.com/entur/rutebanken-helpers/actions/workflows/release.yml),
 click **Run workflow** and choose the increment:
 
 | From `1.2.3-SNAPSHOT` | Releases | Next version |
