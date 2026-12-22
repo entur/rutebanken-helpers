@@ -79,7 +79,7 @@ storage-gcp-gcs        → storage
 
 ## Release Process
 
-- Merges to `master` trigger an automatic release to Maven Central (minor version bump).
+- Pushes to `master` only build. A person runs `release.yml` (Actions > Release to Maven Central) and picks `patch` (default), `minor` or `major`. See README.md.
 - Do **not** manually update versions in `pom.xml` — the release workflow handles this.
 - Exception: hotfix version bumps may be done manually with `mvn versions:set`.
 
