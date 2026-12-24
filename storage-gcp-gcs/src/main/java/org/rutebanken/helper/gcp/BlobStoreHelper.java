@@ -505,8 +505,9 @@ public class BlobStoreHelper {
    * @deprecated this downloads the blob for the sole purpose of validating it and then discards the
    * downloaded bytes, so the bytes that the caller goes on to use are never the bytes that were
    * verified. Download the content once and call {@link #validateBlobContent(Blob, byte[])} on it.
+   * From version 2.77.0, google-cloud-storage also validates the CRC32C checksum of full downloads.
    */
-  @Deprecated(since = "7.4.0")
+  @Deprecated(since = "7.4.0", forRemoval = true)
   public static void validateBlob(Blob blob) {
     validateBlobContent(blob, blob.getContent());
   }
